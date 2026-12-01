@@ -108,3 +108,20 @@ Git 提交安装的插件（列为已跳过）。自动安装仅在 Windows 上�
 ## License
 
 MIT
+
+## Versioning
+
+The market index reads this repository's commits, so the version in `package.json`
+is what a storefront shows — no npm publish and no Git tag are involved. The rule
+applied to every change:
+
+| Change | Version |
+| --- | --- |
+| Bug fix, copy fix, guard, logging, performance, dependency-free refactor | **patch** (1.4.2 → 1.4.3) |
+| New user-visible capability, new preference, new platform, changed behaviour users must notice | **minor** (1.4.x → 1.5.0) |
+| Requires a newer DSH baseline, changes the install path incompatibly, drops a supported platform, or renames a preference key | **major** (1.x → 2.0.0) |
+| README/CHANGELOG-only, CI, this repository's own metadata | **no bump** |
+
+A bump is committed together with the change it describes, and `CHANGELOG.md` gains
+the matching entry. Pre-releases (1.5.0-rc.1) are for changes that need testing
+against a specific harness build.
