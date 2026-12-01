@@ -111,17 +111,25 @@ MIT
 
 ## Versioning
 
-The market index reads this repository's commits, so the version in `package.json`
-is what a storefront shows — no npm publish and no Git tag are involved. The rule
-applied to every change:
+A version is cut **when the plugin is published to the market**, not on every
+commit. Ordinary work lands on `main` without touching `package.json`; when a batch
+is ready to publish, one bump covers everything since the last release, and that is
+the version a storefront shows — the market index reads this repository's commits,
+so no npm publish and no Git tag are involved.
 
-| Change | Version |
+What the bump is decided by the contents of that batch:
+
+| Content of the batch | Version |
 | --- | --- |
-| Bug fix, copy fix, guard, logging, performance, dependency-free refactor | **patch** (1.4.2 → 1.4.3) |
-| New user-visible capability, new preference, new platform, changed behaviour users must notice | **minor** (1.4.x → 1.5.0) |
+| Bug fixes, copy fixes, guards, logging, performance, refactors | **patch** (1.4.2 → 1.4.3) |
+| Any new user-visible capability, new preference, new platform, changed behaviour users must notice | **minor** (1.4.x → 1.5.0) |
 | Requires a newer DSH baseline, changes the install path incompatibly, drops a supported platform, or renames a preference key | **major** (1.x → 2.0.0) |
-| README/CHANGELOG-only, CI, this repository's own metadata | **no bump** |
 
-A bump is committed together with the change it describes, and `CHANGELOG.md` gains
-the matching entry. Pre-releases (1.5.0-rc.1) are for changes that need testing
+The publish step is: decide the version from the batch → bump `package.json` → add
+the `CHANGELOG.md` entry → push `main` → update the market entry if anything it
+states has changed. Pre-releases (1.5.0-rc.1) are for changes that need testing
 against a specific harness build.
+
+Installing an update is a reinstall: this plugin deliberately does not update
+itself, so a new version arrives through `dsh plugin add
+lijianbin2/dsh-next-auto-update`.

@@ -1,8 +1,10 @@
 # Changelog
 
-Versions follow semantic versioning, with one addition for this plugin: the version
-is bumped **in the same commit as the change it describes**, so the market index —
-which reads the repository's commits — shows it as soon as the branch is pushed.
+Versions follow semantic versioning and are cut **when a batch is published to the
+market**, not on every commit: ordinary work lands on `main` with `package.json`
+unchanged, and one bump covers everything since the last release. The market index
+reads this repository's commits, so the published version is simply what `main`
+carries at that moment — no npm publish and no Git tag are involved.
 
 ## 1.4.2
 
