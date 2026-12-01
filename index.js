@@ -193,6 +193,12 @@ export function apply(ctx) {
 
   // Log first: a silent return here is undiagnosable from the outside.
   log('host half starting')
+  // The wrapper is PowerShell plus Win32_Process, and the folder lock it works
+  // around is Windows-only; other platforms keep the shell's own install step.
+  if (process.platform !== 'win32') {
+    log(`platform ${process.platform}: installer watcher not started`)
+    return
+  }
   const appDir = findAppDir()
   const desktopData = existsSync(join(home, 'electron-user-data'))
   log(`app dir: ${appDir ?? 'not found'}; desktop data: ${desktopData}; execPath: ${process.execPath}`)

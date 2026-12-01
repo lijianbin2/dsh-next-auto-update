@@ -48,6 +48,11 @@ launcher and reopens the app. The browser half only checks and downloads. The
 manual **Install and restart** button still uses the shell's own step, so it needs
 the install folder free; the automatic path does not.
 
+This automatic install is Windows-only: the wrapper is PowerShell over
+`Win32_Process`, and the folder lock it works around is Windows-specific. On other
+platforms the Host half logs that it is not running and the browser half leaves the
+install step to the shell.
+
 The panel's **Check now** runs the same pass at any time. The launch pass runs at
 most once every six hours; an interrupted pass (a reload during the run) resumes
 after 90 seconds. Preferences and the last report live in the window's local
@@ -97,7 +102,7 @@ an ordinary browser the card says so and only plugins are updated.
 「立即检查」可随时手动跑一次；启动运行最多每六小时一次，中断的轮次 90 秒后续跑。
 
 不动的部分：随安装包自带的官方插件（如 `dshmarket`，由 DSH NEXT 带着走）、本地路径或
-Git 提交安装的插件（列为已跳过）。应用更新始终走桌面端自带的更新器，本插件不自己下载或
+Git 提交安装的插件（列为已跳过）。自动安装仅在 Windows 上生效（包装脚本是 PowerShell + Win32_Process，且它绕过的目录占用是 Windows 特有的），其他平台由桌面端自行安装。应用更新始终走桌面端自带的更新器，本插件不自己下载或
 运行安装包。便携版与 Linux 版没有应用内安装器，会改为打开发布页。
 
 ## License
