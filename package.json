@@ -34,7 +34,9 @@
     "icon.svg",
     "README.md",
     "LICENSE",
-    "scripts/desktop-install.ps1"
+    "scripts/desktop-install.ps1",
+    "scripts/start-silent.ps1",
+    "scripts/start-silent.vbs"
   ],
   "dsh": {
     "bundle": {

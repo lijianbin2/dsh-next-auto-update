@@ -13,9 +13,16 @@ carries at that moment — no npm publish and no Git tag are involved.
   state read back from the registry. The page reaches it through a loopback route on
   the Host half that only answers requests carrying a per-process token injected into
   the served page; a page without that token shows the switch disabled.
-- Verified: the registry add/query/delete round trip, the route's token guard (403
-  without it), GET state, POST enable and disable, and a rejected malformed body. The
-  panel itself needs a Host restart to pick up the new Host half.
+- **Start silently (tray only)**: with this switch on, the entry runs
+  `scripts/start-silent.vbs`, which launches the app and hides its main window through
+  `user32!ShowWindow` — the desktop app has no silent-start flag of its own — leaving
+  only the tray icon. Off registers the executable directly.
+- Verified so far, through the real module with a mock Host context: the registry
+  add/query/delete round trip, both entry shapes (`wscript.exe` and the plain path),
+  the route's token guard (403 without it), GET state, POST enable/disable, and a
+  rejected malformed body.
+- **Not yet verified**: the switches themselves in the running app, which needs a Host
+  restart to load the new Host half, and the tray-only launch at sign-in.
 ## 1.4.2
 
 - The installer watcher stays off non-Windows hosts instead of trying to start a

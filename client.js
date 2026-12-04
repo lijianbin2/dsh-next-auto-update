@@ -110,6 +110,9 @@ window.__ModuleLoader__.load({
         autostartFailed: 'The start-at-sign-in entry could not be changed: {reason}',
         autostartOn: 'Registered to start at sign-in.',
         autostartOff: 'Not started at sign-in.',
+        prefAutostartSilent: 'Start silently (tray only)',
+        autostartSilentOn: 'Starts without showing its window; open it from the tray.',
+        autostartSilentOff: 'Starts with its window, like a normal launch.',
         footer: 'A plugin update applies right away; an app update restarts DSH NEXT. Launch runs happen at most every six hours.',
         runManual: 'manual',
         runAuto: 'automatic',
@@ -181,6 +184,9 @@ window.__ModuleLoader__.load({
         autostartFailed: '开机自启设置未能修改：{reason}',
         autostartOn: '已在登录时自动启动。',
         autostartOff: '未设置为登录时自动启动。',
+        prefAutostartSilent: '静默启动（只在托盘显示）',
+        autostartSilentOn: '启动时不显示窗口，从托盘图标打开。',
+        autostartSilentOff: '启动时正常显示窗口。',
         footer: '插件更新立即生效；应用更新会重启 DSH NEXT。启动运行最多每六小时一次。',
         runManual: '手动',
         runAuto: '自动',
@@ -306,7 +312,7 @@ window.__ModuleLoader__.load({
         prefs,
         localeRevision: ctx.locale.getSnapshot().revision,
         /** Start-at-sign-in, read from and written through the Host half. */
-        autostart: { status: 'unknown', enabled: false, busy: false, error: null },
+        autostart: { status: 'unknown', enabled: false, silent: true, busy: false, error: null },
       }
       const listeners = new Set()
       let launchTimer = null
@@ -399,7 +405,7 @@ window.__ModuleLoader__.load({
        * Turn the start-at-sign-in entry on or off.
        * @param enabled - the state to apply.
        */
-      async function setAutostart(enabled) {
+      async function setAutostart(enabled, silent) {
         const page = typeof window === 'undefined' ? undefined : window.__DSH_AUTO_UPDATE__
         if (page === undefined || page === null || state.autostart.busy) return
         patchAutostart({ busy: true, error: null })
@@ -407,7 +413,7 @@ window.__ModuleLoader__.load({
           const response = await fetch(page.path, {
             method: 'POST',
             headers: { 'x-dsh-auto-update-token': page.token, 'content-type': 'application/json' },
-            body: JSON.stringify({ enabled }),
+            body: JSON.stringify({ enabled, silent: silent !== false }),
           })
           const body = await response.json()
           if (!response.ok || body === null || typeof body !== 'object' || body.ok !== true) {
@@ -418,7 +424,7 @@ window.__ModuleLoader__.load({
             })
             return
           }
-          patchAutostart({ busy: false, status: 'ready', enabled: body.enabled === true, error: null })
+          patchAutostart({ busy: false, status: 'ready', enabled: body.enabled === true, silent: body.silent === true, error: null })
         } catch (error) {
           patchAutostart({ busy: false, error: failureText(error) })
         }
@@ -1220,7 +1226,7 @@ window.__ModuleLoader__.load({
                   checked: snapshot.autostart.enabled === true,
                   label: t('prefAutostart'),
                   disabled: snapshot.autostart.status !== 'ready' || snapshot.autostart.busy === true,
-                  onToggle: () => { void controller.setAutostart(snapshot.autostart.enabled !== true) },
+                  onToggle: () => { void controller.setAutostart(snapshot.autostart.enabled !== true, snapshot.autostart.silent !== false) },
                 })),
               snapshot.autostart.status === 'ready'
                 ? h('div', { className: 'dsh-next-auto-update-hint' },
@@ -1228,6 +1234,20 @@ window.__ModuleLoader__.load({
                 : snapshot.autostart.status === 'unsupported'
                   ? h('div', { className: 'dsh-next-auto-update-hint' }, t('autostartUnsupported'))
                   : null,
+              snapshot.autostart.status === 'ready' && snapshot.autostart.enabled === true
+                ? h('div', { className: 'dsh-next-auto-update-pref' },
+                    h('span', null, t('prefAutostartSilent')),
+                    h(Switch, {
+                      checked: snapshot.autostart.silent !== false,
+                      label: t('prefAutostartSilent'),
+                      disabled: snapshot.autostart.busy === true,
+                      onToggle: () => { void controller.setAutostart(true, snapshot.autostart.silent === false) },
+                    }))
+                : null,
+              snapshot.autostart.status === 'ready' && snapshot.autostart.enabled === true
+                ? h('div', { className: 'dsh-next-auto-update-hint' },
+                    snapshot.autostart.silent !== false ? t('autostartSilentOn') : t('autostartSilentOff'))
+                : null,
               snapshot.autostart.error !== null && snapshot.autostart.error !== undefined
                 ? h('div', { className: 'dsh-next-auto-update-hint dsh-next-auto-update-bad' }, t('autostartFailed', { reason: snapshot.autostart.error }))
                 : null,

@@ -71,8 +71,17 @@ The page reaches the registry through the plugin's Host half: a loopback route
 that token is injected into the served page. A build whose Host half is not loaded
 shows the switch disabled with a note instead of pretending to work.
 
+The second switch, **Start silently (tray only)**, makes the entry run
+`scripts/start-silent.vbs` instead of the executable. The VBS starts
+`scripts/start-silent.ps1` with no console window, and that script launches the app
+and hides its main window through `user32!ShowWindow`, leaving only the tray icon; it
+does nothing when the app is already running. The desktop app has no silent-start
+flag of its own, so this is a launcher-level hide: turning the switch off registers
+the executable directly, which opens the window as a normal launch does.
+
 Windows only. On other platforms the switch reports that start at sign-in is
 unavailable.
+
 ## Preferences
 
 - **Update installed plugins on launch**

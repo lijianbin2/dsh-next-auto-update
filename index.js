@@ -79,41 +79,53 @@ function reg(args) {
 }
 
 /**
- * Whether the per-user Run key currently starts DSH NEXT.
- * @param executable - the path a start-at-sign-in entry should carry.
- * @returns the state the page renders, with the registered command when present.
+ * Whether the per-user Run key currently starts DSH NEXT, and how.
+ * @param executable - the path a start-at-sign-in entry would carry.
+ * @param launcher - the hidden-launcher script a silent entry runs.
+ * @returns the state the page renders.
  */
-function readAutostart(executable) {
+function readAutostart(executable, launcher) {
   if (process.platform !== 'win32') return { supported: false, enabled: false }
   const result = reg(['query', RUN_KEY, '/v', RUN_VALUE])
   if (result === undefined) return { supported: false, enabled: false }
   const enabled = result.status === 0
   const match = enabled ? /REG_SZ\s+(.+)$/mu.exec(result.stdout ?? '') : null
+  const command = match === null ? null : match[1].trim()
   return {
     supported: true,
     enabled,
-    command: match === null ? null : match[1].trim(),
+    silent: command !== null && command.toLowerCase().includes('wscript'),
+    command,
     executable,
     expected: `"${executable}"`,
+    silentLauncher: launcher,
   }
 }
 
 /**
  * Add or remove the per-user start-at-sign-in entry.
  * @param enabled - whether DSH NEXT should start when the user signs in.
- * @param executable - the path to register.
+ * @param silent - whether it should start without showing its window.
+ * @param executable - the path to register when not silent.
+ * @param launcher - the hidden-launcher script to register when silent.
  * @returns whether the registry accepted the change.
  */
-function setAutostart(enabled, executable) {
+function setAutostart(enabled, silent, executable, launcher) {
   if (process.platform !== 'win32') return { ok: false, reason: 'unsupported-platform' }
-  const result = enabled
-    ? reg(['add', RUN_KEY, '/v', RUN_VALUE, '/t', 'REG_SZ', '/d', `"${executable}"`, '/f'])
-    : reg(['delete', RUN_KEY, '/v', RUN_VALUE, '/f'])
-  if (result === undefined) return { ok: false, reason: 'reg-unavailable' }
-  if (!enabled && result.status !== 0) {
+  let result
+  if (!enabled) {
+    result = reg(['delete', RUN_KEY, '/v', RUN_VALUE, '/f'])
+    if (result === undefined) return { ok: false, reason: 'reg-unavailable' }
     // Deleting an absent value is the state the caller asked for.
-    return { ok: true, changed: false }
+    return result.status === 0 ? { ok: true, changed: true } : { ok: true, changed: false }
   }
+  if (silent) {
+    if (!existsSync(launcher)) return { ok: false, reason: 'launcher-missing' }
+    result = reg(['add', RUN_KEY, '/v', RUN_VALUE, '/t', 'REG_SZ', '/d', `wscript.exe "${launcher}"`, '/f'])
+  } else {
+    result = reg(['add', RUN_KEY, '/v', RUN_VALUE, '/t', 'REG_SZ', '/d', `"${executable}"`, '/f'])
+  }
+  if (result === undefined) return { ok: false, reason: 'reg-unavailable' }
   return result.status === 0
     ? { ok: true, changed: true }
     : { ok: false, reason: (result.stderr ?? '').trim() || `exit ${result.status}` }
@@ -146,7 +158,7 @@ async function readJsonBody(req) {
  * @param token - the per-process request token.
  * @param log - the operation log writer.
  */
-function exposeAutostart(ctx, executable, token, log) {
+function exposeAutostart(ctx, executable, launcher, token, log) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: AUTOSTART_PATH,
@@ -161,7 +173,7 @@ function exposeAutostart(ctx, executable, token, log) {
         return
       }
       if (req.method === 'GET' || req.method === 'HEAD') {
-        send(200, { ok: true, ...readAutostart(executable) })
+        send(200, { ok: true, ...readAutostart(executable, launcher) })
         return
       }
       if (req.method !== 'POST') {
@@ -169,13 +181,13 @@ function exposeAutostart(ctx, executable, token, log) {
         return
       }
       const body = await readJsonBody(req)
-      if (body === undefined || typeof body.enabled !== 'boolean') {
+      if (body === undefined || typeof body.enabled !== 'boolean' || (body.silent !== undefined && typeof body.silent !== 'boolean')) {
         send(400, { ok: false, reason: 'body' })
         return
       }
-      const applied = setAutostart(body.enabled, executable)
+      const applied = setAutostart(body.enabled, body.silent === true, executable, launcher)
       log(`autostart ${body.enabled ? 'enabled' : 'disabled'}: ${applied.ok ? 'ok' : applied.reason}`)
-      send(applied.ok ? 200 : 500, { ok: applied.ok, ...(applied.ok ? {} : { reason: applied.reason }), ...readAutostart(executable) })
+      send(applied.ok ? 200 : 500, { ok: applied.ok, ...(applied.ok ? {} : { reason: applied.reason }), ...readAutostart(executable, launcher) })
     },
   }), 'auto-update: autostart route')
 
@@ -337,7 +349,7 @@ export function apply(ctx) {
       log(`platform ${process.platform}: start at sign-in is Windows-only`)
       return
     }
-    exposeAutostart(webCtx, executable, token, log)
+    exposeAutostart(webCtx, executable, join(packageDir, 'scripts', 'start-silent.vbs'), token, log)
     log('autostart route ready')
   })
 
