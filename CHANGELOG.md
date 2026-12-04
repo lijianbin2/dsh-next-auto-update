@@ -45,6 +45,9 @@ carries at that moment — no npm publish and no Git tag are involved.
   Without that, an entry removed by a cleanup tool or a registry edit left the switch
   looking enabled while nothing started at sign-in.
 
+- The generated launcher passes `-Minimize` correctly again; an earlier edit dropped the
+  closing quote, so Windows Script Host refused the file with "unterminated string
+  constant". The generated file is now parse-checked with `cscript` before a release.
 - Start at sign-in uses one entry: a copy of the launcher in the Startup folder. A `Run`
   value written by an earlier build is removed on every start, so the two never coexist,
   and a copy that disappears is restored from the switch record.

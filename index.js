@@ -64,7 +64,7 @@ function ensureLauncher(executable, silent, log) {
     'Set shell = CreateObject("WScript.Shell")',
     'Set fso = CreateObject("Scripting.FileSystemObject")',
     'here = fso.GetParentFolderName(WScript.ScriptFullName)',
-    'command = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & fso.BuildPath(here, "start-silent.ps1") & """ -Minimize ' + (silent ? '1' : '0'),
+    'command = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & fso.BuildPath(here, "start-silent.ps1") & """ -Minimize ' + (silent ? '1' : '0') + '"',
     'shell.Run command, 0, False',
     '',
   ].join('\r\n')
