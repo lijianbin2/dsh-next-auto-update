@@ -41,15 +41,13 @@ carries at that moment — no npm publish and no Git tag are involved.
   how long the app took to put its window up so the remaining delay is attributable.
 
 - The switch records what it asked for in `%LOCALAPPDATA%\dsh-next-auto-update\autostart.json`,
-  and the Host half restores a Run entry that disappeared between launches. Without that,
-  an entry removed by a cleanup tool or a registry edit left the switch looking enabled
-  while nothing started at sign-in.
+  and the Host half restores the Startup-folder copy that disappeared between launches.
+  Without that, an entry removed by a cleanup tool or a registry edit left the switch
+  looking enabled while nothing started at sign-in.
 
-- Start at sign-in also writes the same launcher into the Startup folder, so one path
-  removed by a cleanup tool, a policy or a registry edit is not the only thing standing
-  between a sign-in and DSH NEXT; the launcher is idempotent, so both firing together
-  still start one instance. Disabling the switch removes both, and a start restores
-  whichever is missing.
+- Start at sign-in uses one entry: a copy of the launcher in the Startup folder. A `Run`
+  value written by an earlier build is removed on every start, so the two never coexist,
+  and a copy that disappears is restored from the switch record.
 
 ## 1.4.2
 

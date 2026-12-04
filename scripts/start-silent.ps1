@@ -15,7 +15,9 @@ param(
   [int] $WaitSeconds = 45,
   # How long to wait for the data directory to appear before giving up on this launch.
   [int] $DataWaitSeconds = 300,
-  [int] $DataPollSeconds = 1
+  [int] $DataPollSeconds = 1,
+  # 1 minimizes the window; 0 starts it normally.
+  [int] $Minimize = 1
 )
 
 $ErrorActionPreference = 'Continue'
@@ -110,6 +112,11 @@ Write-Log "starting $appExe"
 $launchedAt = Get-Date
 $script:windowSeen = $false
 Start-Process -FilePath $appExe | Out-Null
+
+if ($Minimize -ne 1) {
+  Write-Log 'started without minimizing'
+  exit 0
+}
 
 $deadline = (Get-Date).AddSeconds($WaitSeconds)
 $minimized = 0

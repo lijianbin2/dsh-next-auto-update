@@ -46,7 +46,7 @@ function launcherDir() {
  * @param log - the operation log writer.
  * @returns the VBS path the Run entry runs.
  */
-function ensureLauncher(executable, log) {
+function ensureLauncher(executable, silent, log) {
   const dir = launcherDir()
   const vbs = join(dir, 'start-silent.vbs')
   const ps1 = join(dir, 'start-silent.ps1')
@@ -64,7 +64,7 @@ function ensureLauncher(executable, log) {
     'Set shell = CreateObject("WScript.Shell")',
     'Set fso = CreateObject("Scripting.FileSystemObject")',
     'here = fso.GetParentFolderName(WScript.ScriptFullName)',
-    `command = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & fso.BuildPath(here, "start-silent.ps1") & """"`,
+    'command = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & fso.BuildPath(here, "start-silent.ps1") & """ -Minimize ' + (silent ? '1' : '0'),
     'shell.Run command, 0, False',
     '',
   ].join('\r\n')
@@ -132,19 +132,22 @@ function reg(args) {
  */
 function readAutostart(executable) {
   if (process.platform !== 'win32') return { supported: false, enabled: false }
-  const result = reg(['query', RUN_KEY, '/v', RUN_VALUE])
-  if (result === undefined) return { supported: false, enabled: false }
-  const enabled = result.status === 0
-  const match = enabled ? /REG_SZ\s+(.+)$/mu.exec(result.stdout ?? '') : null
-  const command = match === null ? null : match[1].trim()
+  const launcher = join(launcherDir(), 'start-silent.vbs')
+  const copy = startupFolderPath()
+  const enabled = existsSync(copy)
+  let silent = true
+  if (enabled) {
+    try { silent = /-Minimize\s+1/u.test(readFileSync(copy, 'utf8')) } catch { silent = true }
+  }
   return {
     supported: true,
     enabled,
-    silent: command !== null && command.toLowerCase().includes('wscript'),
-    command,
+    silent,
+    command: enabled ? 'wscript.exe "' + launcher + '"' : null,
     executable,
-    expected: `"${executable}"`,
-    silentLauncher: join(launcherDir(), 'start-silent.vbs'),
+    expected: '"' + executable + '"',
+    silentLauncher: launcher,
+    startupPath: copy,
   }
 }
 
@@ -223,33 +226,22 @@ function setAutostart(enabled, silent, executable, log) {
   if (process.platform !== 'win32') return { ok: false, reason: 'unsupported-platform' }
   let result
   if (!enabled) {
-    result = reg(['delete', RUN_KEY, '/v', RUN_VALUE, '/f'])
-    if (result === undefined) return { ok: false, reason: 'reg-unavailable' }
-    // Deleting an absent value is the state the caller asked for.
-    if (result.status === 0) {
-      rememberAutostartIntent(false, false)
-      removeStartupCopy()
-    }
-    return result.status === 0 ? { ok: true, changed: true } : { ok: true, changed: false }
-  }
-  if (silent) {
-    let launcher
-    try {
-      launcher = ensureLauncher(executable, log)
-    } catch (error) {
-      return { ok: false, reason: `launcher-write: ${error instanceof Error ? error.message : String(error)}` }
-    }
-    result = reg(['add', RUN_KEY, '/v', RUN_VALUE, '/t', 'REG_SZ', '/d', `wscript.exe "${launcher}"`, '/f'])
-    ensureStartupCopy(launcher, log)
-  } else {
-    result = reg(['add', RUN_KEY, '/v', RUN_VALUE, '/t', 'REG_SZ', '/d', `"${executable}"`, '/f'])
     removeStartupCopy()
+    // One entry only: drop a Run value an earlier build wrote.
+    reg(['delete', RUN_KEY, '/v', RUN_VALUE, '/f'])
+    rememberAutostartIntent(false, false)
+    return { ok: true, changed: true }
   }
-  if (result === undefined) return { ok: false, reason: 'reg-unavailable' }
-  if (result.status === 0) rememberAutostartIntent(true, silent)
-  return result.status === 0
-    ? { ok: true, changed: true }
-    : { ok: false, reason: (result.stderr ?? '').trim() || `exit ${result.status}` }
+  let launcher
+  try {
+    launcher = ensureLauncher(executable, silent, log)
+  } catch (error) {
+    return { ok: false, reason: `launcher-write: ${error instanceof Error ? error.message : String(error)}` }
+  }
+  if (!ensureStartupCopy(launcher, log)) return { ok: false, reason: 'startup-copy' }
+  reg(['delete', RUN_KEY, '/v', RUN_VALUE, '/f'])
+  rememberAutostartIntent(true, silent)
+  return { ok: true, changed: true }
 }
 
 /**
@@ -492,32 +484,19 @@ export function apply(ctx) {
       return
     }
     exposeAutostart(webCtx, executable, log)
-    // An entry written by 1.5.0 pointed into the plugin directory; a plugin kept on a
-    // removable drive would break start at sign-in, so rewrite it in place.
+    // One entry lives in the Startup folder. A Run value an earlier build wrote is
+    // removed, and a Startup copy that disappeared is restored from the switch record.
     const state = readAutostart(executable)
-    if (state.enabled && state.silent && typeof state.command === 'string' && state.command.includes(packageDir)) {
-      const migrated = setAutostart(true, true, executable, log)
-      log(`migrated a plugin-path launcher entry: ${migrated.ok ? 'ok' : migrated.reason}`)
-    }
-    // The Run entry can disappear between launches — a cleanup tool, a policy, a manual
-    // registry edit. The switch's own record puts it back, so an enabled switch does not
-    // silently stop working.
     const intent = readAutostartIntent()
-    if (intent !== undefined && intent.enabled && intent.silent && !existsSync(startupFolderPath())) {
-      try {
-        ensureStartupCopy(ensureLauncher(executable, log), log)
-        log('restored the Startup folder copy')
-      } catch (error) {
-        log(`could not restore the Startup folder copy: ${error instanceof Error ? error.message : String(error)}`)
-      }
-    }
     if (intent !== undefined && intent.enabled && !state.enabled) {
       const healed = setAutostart(true, intent.silent, executable, log)
-      log(`restored a missing start-at-sign-in entry: ${healed.ok ? 'ok' : healed.reason}`)
+      log('restored a missing start-at-sign-in entry: ' + (healed.ok ? 'ok' : healed.reason))
     } else if (intent !== undefined && !intent.enabled && state.enabled) {
-      // The switch said off but a value is present: trust the switch and remove it.
       const cleared = setAutostart(false, false, executable, log)
-      log(`removed a start-at-sign-in entry the switch had turned off: ${cleared.ok ? 'ok' : cleared.reason}`)
+      log('removed a start-at-sign-in entry the switch had turned off: ' + (cleared.ok ? 'ok' : cleared.reason))
+    } else if (state.enabled) {
+      // Enforced single entry: no Run value alongside the Startup copy.
+      reg(['delete', RUN_KEY, '/v', RUN_VALUE, '/f'])
     }
     log('autostart route ready')
   })
