@@ -1,6 +1,6 @@
 {
   "name": "dsh-next-auto-update",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "type": "module",
   "description": "Left-sidebar page that updates every registry-installed DSH plugin and DSH NEXT itself when the app opens.",
   "license": "MIT",
@@ -35,8 +35,7 @@
     "README.md",
     "LICENSE",
     "scripts/desktop-install.ps1",
-    "scripts/start-silent.ps1",
-    "scripts/start-silent.vbs"
+    "scripts/start-silent.ps1"
   ],
   "dsh": {
     "bundle": {

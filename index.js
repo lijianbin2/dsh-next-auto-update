@@ -15,7 +15,7 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -27,6 +27,51 @@ const POLL_INTERVAL_MS = 2000
 
 /** A file smaller than this is not a finished 350 MB installer. */
 const MIN_INSTALLER_BYTES = 50 * 1024 * 1024
+
+/**
+ * Where the sign-in launcher is written: a fixed local directory, never the plugin
+ * directory, because that one can live on a removable drive and a Run entry pointing
+ * there would fail whenever the drive is absent.
+ */
+function launcherDir() {
+  const base = process.env.LOCALAPPDATA ?? join(process.env.USERPROFILE ?? '', 'AppData', 'Local')
+  return join(base, 'dsh-next-auto-update')
+}
+
+/**
+ * Write a self-contained copy of the silent launcher and point it at this app, so the
+ * Run entry never depends on the plugin directory. It is rewritten on every enable, so
+ * a moved installation or a newer launcher is always what the entry runs.
+ * @param executable - the app path the launcher should start.
+ * @param log - the operation log writer.
+ * @returns the VBS path the Run entry runs.
+ */
+function ensureLauncher(executable, log) {
+  const dir = launcherDir()
+  const vbs = join(dir, 'start-silent.vbs')
+  const ps1 = join(dir, 'start-silent.ps1')
+  mkdirSync(dir, { recursive: true })
+  const scriptSource = join(packageDir, 'scripts', 'start-silent.ps1')
+  const scriptText = readFileSync(scriptSource, 'utf8')
+    .replace(/\[string\] \$AppDir = '[^']*'/u, `[string] $AppDir = '${dirname(executable).replace(/'/gu, "''")}'`)
+  writeFileSync(ps1, scriptText, 'utf8')
+  const vbsText = [
+    "' Start DSH NEXT without showing its window. Written by dsh-next-auto-update.",
+    "' The Run entry points here, not into the plugin directory, so a plugin kept on a",
+    "' removable drive cannot break start at sign-in.",
+    'Option Explicit',
+    'Dim shell, fso, here, command',
+    'Set shell = CreateObject("WScript.Shell")',
+    'Set fso = CreateObject("Scripting.FileSystemObject")',
+    'here = fso.GetParentFolderName(WScript.ScriptFullName)',
+    `command = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & fso.BuildPath(here, "start-silent.ps1") & """"`,
+    'shell.Run command, 0, False',
+    '',
+  ].join('\r\n')
+  writeFileSync(vbs, vbsText, 'utf8')
+  log(`launcher written: ${vbs}`)
+  return vbs
+}
 
 /** The per-user Run key and value name that start DSH NEXT at sign-in. */
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
@@ -77,10 +122,9 @@ function reg(args) {
 /**
  * Whether the per-user Run key currently starts DSH NEXT, and how.
  * @param executable - the path a start-at-sign-in entry would carry.
- * @param launcher - the hidden-launcher script a silent entry runs.
  * @returns the state the page renders.
  */
-function readAutostart(executable, launcher) {
+function readAutostart(executable) {
   if (process.platform !== 'win32') return { supported: false, enabled: false }
   const result = reg(['query', RUN_KEY, '/v', RUN_VALUE])
   if (result === undefined) return { supported: false, enabled: false }
@@ -94,7 +138,7 @@ function readAutostart(executable, launcher) {
     command,
     executable,
     expected: `"${executable}"`,
-    silentLauncher: launcher,
+    silentLauncher: join(launcherDir(), 'start-silent.vbs'),
   }
 }
 
@@ -106,7 +150,7 @@ function readAutostart(executable, launcher) {
  * @param launcher - the hidden-launcher script to register when silent.
  * @returns whether the registry accepted the change.
  */
-function setAutostart(enabled, silent, executable, launcher) {
+function setAutostart(enabled, silent, executable, log) {
   if (process.platform !== 'win32') return { ok: false, reason: 'unsupported-platform' }
   let result
   if (!enabled) {
@@ -116,7 +160,12 @@ function setAutostart(enabled, silent, executable, launcher) {
     return result.status === 0 ? { ok: true, changed: true } : { ok: true, changed: false }
   }
   if (silent) {
-    if (!existsSync(launcher)) return { ok: false, reason: 'launcher-missing' }
+    let launcher
+    try {
+      launcher = ensureLauncher(executable, log)
+    } catch (error) {
+      return { ok: false, reason: `launcher-write: ${error instanceof Error ? error.message : String(error)}` }
+    }
     result = reg(['add', RUN_KEY, '/v', RUN_VALUE, '/t', 'REG_SZ', '/d', `wscript.exe "${launcher}"`, '/f'])
   } else {
     result = reg(['add', RUN_KEY, '/v', RUN_VALUE, '/t', 'REG_SZ', '/d', `"${executable}"`, '/f'])
@@ -152,10 +201,9 @@ async function readJsonBody(req) {
  * authenticated Peer, so an unauthenticated caller never reaches this handler.
  * @param ctx - the Host plugin context that carries `webServer`.
  * @param executable - the app path to register.
- * @param launcher - the hidden-launcher script a silent entry runs.
  * @param log - the operation log writer.
  */
-function exposeAutostart(ctx, executable, launcher, log) {
+function exposeAutostart(ctx, executable, log) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: AUTOSTART_PATH,
@@ -194,7 +242,7 @@ function exposeAutostart(ctx, executable, launcher, log) {
       }
 
       if (req.method === 'GET' || req.method === 'HEAD') {
-        send(200, { ok: true, ...readAutostart(executable, launcher) })
+        send(200, { ok: true, ...readAutostart(executable) })
         return
       }
       if (req.method !== 'POST') {
@@ -206,9 +254,9 @@ function exposeAutostart(ctx, executable, launcher, log) {
         send(400, { ok: false, reason: 'body' })
         return
       }
-      const applied = setAutostart(body.enabled, body.silent === true, executable, launcher)
+      const applied = setAutostart(body.enabled, body.silent === true, executable, log)
       log(`autostart ${body.enabled ? 'enabled' : 'disabled'}: ${applied.ok ? 'ok' : applied.reason}`)
-      send(applied.ok ? 200 : 500, { ok: applied.ok, ...(applied.ok ? {} : { reason: applied.reason }), ...readAutostart(executable, launcher) })
+      send(applied.ok ? 200 : 500, { ok: applied.ok, ...(applied.ok ? {} : { reason: applied.reason }), ...readAutostart(executable) })
     },
   }), 'auto-update: autostart route')
 
@@ -367,7 +415,14 @@ export function apply(ctx) {
       log(`platform ${process.platform}: start at sign-in is Windows-only`)
       return
     }
-    exposeAutostart(webCtx, executable, join(packageDir, 'scripts', 'start-silent.vbs'), log)
+    exposeAutostart(webCtx, executable, log)
+    // An entry written by 1.5.0 pointed into the plugin directory; a plugin kept on a
+    // removable drive would break start at sign-in, so rewrite it in place.
+    const state = readAutostart(executable)
+    if (state.enabled && state.silent && typeof state.command === 'string' && state.command.includes(packageDir)) {
+      const migrated = setAutostart(true, true, executable, log)
+      log(`migrated a plugin-path launcher entry: ${migrated.ok ? 'ok' : migrated.reason}`)
+    }
     log('autostart route ready')
   })
 

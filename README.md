@@ -73,13 +73,16 @@ add — a direct call to the loopback port carries none and is refused — and t
 also answers CORS and `OPTIONS` for that origin while refusing every other one. A build
 whose Host half is not loaded answers nothing, and the switch then shows as unavailable.
 
-The second switch, **Start silently (tray only)**, makes the entry run
-`scripts/start-silent.vbs` instead of the executable. The VBS starts
-`scripts/start-silent.ps1` with no console window, and that script launches the app
-and hides its main window through `user32!ShowWindow`, leaving only the tray icon; it
-does nothing when the app is already running. The desktop app has no silent-start
-flag of its own, so this is a launcher-level hide: turning the switch off registers
-the executable directly, which opens the window as a normal launch does.
+The second switch, **Start silently (tray only)**, makes the entry run a launcher
+written to `%LOCALAPPDATA%\dsh-next-auto-update\start-silent.vbs` instead of the
+executable. It is regenerated on every enable, with this installation's path baked in,
+so the entry never depends on where the plugin itself lives — a plugin kept on a
+removable drive would otherwise break start at sign-in. The VBS starts the paired
+`start-silent.ps1` with no console window, and that script launches the app and hides
+its main window through `user32!ShowWindow`, leaving only the tray icon; it does
+nothing when the app is already running. The desktop app has no silent-start flag of
+its own, so this is a launcher-level hide: turning the switch off registers the
+executable directly, which opens the window as a normal launch does.
 
 Windows only. On other platforms the switch reports that start at sign-in is
 unavailable.

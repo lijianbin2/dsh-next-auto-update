@@ -6,6 +6,15 @@ unchanged, and one bump covers everything since the last release. The market ind
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment — no npm publish and no Git tag are involved.
 
+## 1.5.1
+
+- The sign-in launcher is written to `%LOCALAPPDATA%\dsh-next-auto-update` instead of
+  being run from the plugin directory. A plugin kept on a removable drive left a Run
+  entry pointing at a path that disappears with the drive, which would have broken
+  start at sign-in exactly when it mattered.
+- Already-written entries that point into the plugin directory are rewritten on the
+  next start, and the launcher is regenerated on every enable so a moved installation
+  still resolves.
 ## 1.5.0
 
 - **Start DSH NEXT when I sign in**: a switch in the panel writes or removes one
