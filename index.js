@@ -201,14 +201,27 @@ function startupFolderPath() {
  * @param log - the operation log writer.
  * @returns whether the copy exists afterwards.
  */
-function ensureStartupCopy(launcher, log) {
+function ensureStartupCopy(launcher, silent, log) {
   const target = startupFolderPath()
+  // The Startup copy lives in another directory, so it must name the launcher script
+  // absolutely; resolving it relative to itself pointed at a file that is not there and
+  // PowerShell then failed without writing anything.
+  const ps1 = launcher.replace(/\.vbs$/u, '.ps1')
+  const text = [
+    "' Start DSH NEXT at sign-in. Written by dsh-next-auto-update.",
+    'Option Explicit',
+    'Dim shell, command',
+    'Set shell = CreateObject("WScript.Shell")',
+    'command = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File ""' + ps1 + '"" -Minimize ' + (silent ? '1' : '0') + '"',
+    'shell.Run command, 0, False',
+    '',
+  ].join('\r\n')
   try {
     mkdirSync(dirname(target), { recursive: true })
-    writeFileSync(target, readFileSync(launcher, 'utf8'), 'utf8')
+    writeFileSync(target, text, 'utf8')
     return true
   } catch (error) {
-    log(`could not write the Startup folder copy: ${error instanceof Error ? error.message : String(error)}`)
+    log('could not write the Startup folder copy: ' + (error instanceof Error ? error.message : String(error)))
     return false
   }
 }
@@ -238,7 +251,7 @@ function setAutostart(enabled, silent, executable, log) {
   } catch (error) {
     return { ok: false, reason: `launcher-write: ${error instanceof Error ? error.message : String(error)}` }
   }
-  if (!ensureStartupCopy(launcher, log)) return { ok: false, reason: 'startup-copy' }
+  if (!ensureStartupCopy(launcher, silent, log)) return { ok: false, reason: 'startup-copy' }
   reg(['delete', RUN_KEY, '/v', RUN_VALUE, '/f'])
   rememberAutostartIntent(true, silent)
   return { ok: true, changed: true }

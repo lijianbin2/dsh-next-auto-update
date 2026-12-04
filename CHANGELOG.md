@@ -48,7 +48,10 @@ carries at that moment — no npm publish and no Git tag are involved.
 - The generated launcher passes `-Minimize` correctly again; an earlier edit dropped the
   closing quote, so Windows Script Host refused the file with "unterminated string
   constant". The generated file is now parse-checked with `cscript` before a release.
-- Start at sign-in uses one entry: a copy of the launcher in the Startup folder. A `Run`
+- Start at sign-in uses one entry: a copy of the launcher in the Startup folder. That
+  copy names the launcher script by absolute path — it used to resolve the script
+  relative to itself, which pointed into the Startup folder where no script exists, so
+  Windows Script Host started PowerShell with a missing path and nothing launched. A `Run`
   value written by an earlier build is removed on every start, so the two never coexist,
   and a copy that disappears is restored from the switch record.
 
