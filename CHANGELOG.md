@@ -36,6 +36,10 @@ carries at that moment — no npm publish and no Git tag are involved.
 - **Not verified**: the sign-in launch itself at a real sign-in event, which cannot be simulated without
   signing out.
 
+- The launcher checks for the data directory once a second instead of every three, so a
+  drive that appears while it is waiting is picked up within about a second, and it logs
+  how long the app took to put its window up so the remaining delay is attributable.
+
 ## 1.4.2
 
 - The installer watcher stays off non-Windows hosts instead of trying to start a

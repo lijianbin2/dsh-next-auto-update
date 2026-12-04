@@ -15,7 +15,7 @@ param(
   [int] $WaitSeconds = 45,
   # How long to wait for the data directory to appear before giving up on this launch.
   [int] $DataWaitSeconds = 300,
-  [int] $DataPollSeconds = 3
+  [int] $DataPollSeconds = 1
 )
 
 $ErrorActionPreference = 'Continue'
@@ -107,6 +107,8 @@ public static class DshWindow {
 '@
 
 Write-Log "starting $appExe"
+$launchedAt = Get-Date
+$script:windowSeen = $false
 Start-Process -FilePath $appExe | Out-Null
 
 $deadline = (Get-Date).AddSeconds($WaitSeconds)
@@ -116,6 +118,10 @@ while ((Get-Date) -lt $deadline) {
   # Only this installation's windows: another DSH NEXT (or a debug build) must not be
   # touched just because it shares the process name.
   $windows = Get-AppProcesses | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }
+  if ($windows -and -not $script:windowSeen) {
+    $script:windowSeen = $true
+    Write-Log ('window appeared {0:N1} s after launch' -f (((Get-Date) - $launchedAt).TotalSeconds))
+  }
   foreach ($process in $windows) {
     try {
       $handle = $process.MainWindowHandle
