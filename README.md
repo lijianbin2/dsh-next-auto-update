@@ -144,9 +144,15 @@ Before a cut the change is exercised: the code parses, the touched behaviour is
 checked against the running app, and anything left unverified is stated in the
 release notes rather than assumed to work.
 
-The publish step is: bump `package.json` → add the `CHANGELOG.md` entry → push
-`main` → update the market entry if anything it states has changed. The market index
-reads this repository's commits, so no npm publish and no Git tag are involved.
+A substantial change may therefore land on `main` **unreleased**: it sits under
+`Unreleased` in `CHANGELOG.md`, `package.json` keeps the last released version, and
+nothing is sent to the market. The bump and the market update happen only after that
+check passes.
+
+The publish step is: bump `package.json` → move the `Unreleased` entry to the new
+version in `CHANGELOG.md` → push `main` → update the market entry if anything it
+states has changed. The market index reads this repository's commits, so no npm
+publish and no Git tag are involved.
 
 Installing an update is a reinstall: this plugin deliberately does not update itself,
 so a new version arrives through `dsh plugin add

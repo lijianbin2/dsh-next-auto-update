@@ -6,7 +6,7 @@ unchanged, and one bump covers everything since the last release. The market ind
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment — no npm publish and no Git tag are involved.
 
-## 1.5.0
+## Unreleased (start at sign-in)
 
 - **Start DSH NEXT when I sign in**: a switch in the panel writes or removes one
   per-user value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, with the
