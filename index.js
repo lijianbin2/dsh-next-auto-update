@@ -56,7 +56,7 @@ function ensureLauncher(executable, log) {
     .replace(/\[string\] \$AppDir = '[^']*'/u, `[string] $AppDir = '${dirname(executable).replace(/'/gu, "''")}'`)
   writeFileSync(ps1, scriptText, 'utf8')
   const vbsText = [
-    "' Start DSH NEXT without showing its window. Written by dsh-next-auto-update.",
+    "' Start DSH NEXT minimized. Written by dsh-next-auto-update.",
     "' The Run entry points here, not into the plugin directory, so a plugin kept on a",
     "' removable drive cannot break start at sign-in.",
     'Option Explicit',

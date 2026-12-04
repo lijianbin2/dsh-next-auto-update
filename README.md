@@ -73,15 +73,16 @@ add — a direct call to the loopback port carries none and is refused — and t
 also answers CORS and `OPTIONS` for that origin while refusing every other one. A build
 whose Host half is not loaded answers nothing, and the switch then shows as unavailable.
 
-The second switch, **Start silently (tray only)**, makes the entry run a launcher
+The second switch, **Start minimized to the taskbar**, makes the entry run a launcher
 written to `%LOCALAPPDATA%\dsh-next-auto-update\start-silent.vbs` instead of the
 executable. It is regenerated on every enable, with this installation's path baked in,
 so the entry never depends on where the plugin itself lives — a plugin kept on a
 removable drive would otherwise break start at sign-in. The VBS starts the paired
-`start-silent.ps1` with no console window, and that script launches the app and hides
-its main window through `user32!ShowWindow`, leaving only the tray icon; it does
-nothing when the app is already running, and it only ever touches processes started
-from this installation. Before starting anything it waits up to five minutes for the
+`start-silent.ps1` with no console window, and that script launches the app and
+minimizes its main window through `user32!ShowWindow` (`SW_MINIMIZE`), so no window
+opens but the taskbar button stays visible as proof it started. It does nothing when the
+app is already running, and it only ever touches processes started from this
+installation. Before starting anything it waits up to five minutes for the
 data directory DSH NEXT currently uses — resolved at run time from the desktop app's
 recorded choice, then `DSH_DESKTOP_NEXT_HOME`, then `DSH_HOME`, then `~/.dsh` — because a
 missing data directory makes DSH NEXT ask which one to use in a native dialog shown
@@ -102,7 +103,7 @@ unavailable.
   download, because whatever the shell downloads is what the plugin's Host half
   installs.
 - **Start DSH NEXT when I sign in**
-- **Start silently (tray only)** — only while the switch above is on
+- **Start minimized to the taskbar** — only while the switch above is on
 - **Include pre-release plugin versions**
 
 ## What it does not touch

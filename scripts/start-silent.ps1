@@ -1,9 +1,9 @@
-# Start DSH NEXT and keep its window hidden, so a sign-in launch leaves only the
-# tray icon.
+# Start DSH NEXT minimized, so a sign-in launch does not put a window in your face
+# but still shows a taskbar button that says it is running.
 #
-# DSH NEXT takes no silent-start flag, so this launcher starts the app and hides
-# the main window with user32's ShowWindow. It runs from scripts/start-silent.vbs,
-# which wscript starts without a console.
+# DSH NEXT takes no silent-start flag, so this launcher starts the app and minimizes
+# its main window with user32's ShowWindow. It runs from start-silent.vbs, which
+# wscript starts without a console.
 #
 # The launcher is idempotent: with the app already running it does nothing, because
 # a second instance would only take the single-instance lock and quit.
@@ -101,6 +101,8 @@ public static class DshWindow {
   public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
   [DllImport("user32.dll")]
   public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")]
+  public static extern bool IsIconic(IntPtr hWnd);
 }
 '@
 
@@ -108,7 +110,7 @@ Write-Log "starting $appExe"
 Start-Process -FilePath $appExe | Out-Null
 
 $deadline = (Get-Date).AddSeconds($WaitSeconds)
-$hidden = 0
+$minimized = 0
 while ((Get-Date) -lt $deadline) {
   Start-Sleep -Milliseconds 400
   # Only this installation's windows: another DSH NEXT (or a debug build) must not be
@@ -116,15 +118,20 @@ while ((Get-Date) -lt $deadline) {
   $windows = Get-AppProcesses | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }
   foreach ($process in $windows) {
     try {
-      if ([DshWindow]::IsWindowVisible($process.MainWindowHandle)) {
-        [DshWindow]::ShowWindow($process.MainWindowHandle, 0) | Out-Null
-        $hidden++
+      $handle = $process.MainWindowHandle
+      # Minimize rather than hide: the taskbar button stays, so a sign-in launch is
+      # visible and can be restored without hunting for the tray icon.
+      if (-not [DshWindow]::IsIconic($handle)) {
+        [DshWindow]::ShowWindow($handle, 6) | Out-Null
+        $minimized++
+      } elseif ([DshWindow]::IsWindowVisible($handle)) {
+        $minimized++
       }
     } catch { }
   }
-  # Stop once a window existed and has stayed hidden for a few consecutive passes.
-  if ($hidden -ge 3) { break }
+  # Stop once the window has been minimized on a few consecutive passes.
+  if ($minimized -ge 3) { break }
 }
 
-Write-Log ('hid the main window {0} time(s)' -f $hidden)
+Write-Log ('minimized the main window {0} time(s)' -f $minimized)
 exit 0

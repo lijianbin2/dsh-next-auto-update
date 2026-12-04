@@ -15,13 +15,14 @@ carries at that moment — no npm publish and no Git tag are involved.
   with its own origin (`dsh-app://app/...`), which the desktop shell forwards to the
   Host with the credentials only it can add; the route answers CORS and `OPTIONS` for
   that origin and refuses every other one.
-- **Start silently (tray only)**: the entry runs a launcher generated under
+- **Start minimized to the taskbar**: the entry runs a launcher generated under
   `%LOCALAPPDATA%\dsh-next-auto-update`, never from the plugin directory, because a
   plugin kept on a removable drive would otherwise leave a Run entry pointing at a path
   that disappears with the drive. The launcher starts the app with no console window and
-  hides its main window through `user32!ShowWindow` — the desktop app has no
-  silent-start flag of its own — leaving only the tray icon. It does nothing when the
-  app already runs, and it only touches processes started from this installation.
+  minimizes its main window through `user32!ShowWindow` (`SW_MINIMIZE`) — the desktop app
+  has no silent-start flag of its own — so nothing pops up but the taskbar button shows
+  the app is running. It does nothing when the app already runs, and it only touches
+  processes started from this installation.
 - **Wait for the data directory**: before starting anything the launcher resolves the
   data directory DSH NEXT currently uses — the desktop app's recorded choice, then
   `DSH_DESKTOP_NEXT_HOME`, `DSH_HOME`, `~/.dsh` — and waits up to five minutes for it. A
@@ -32,7 +33,7 @@ carries at that moment — no npm publish and no Git tag are involved.
   reload, the Run value appears and disappears, the silent entry uses the generated
   launcher, the launcher reports `already running` instead of starting a second copy,
   the wait times out and skips, and a changed data directory is followed.
-- **Not verified**: the hide itself at a real sign-in, which cannot be simulated without
+- **Not verified**: the sign-in launch itself at a real sign-in event, which cannot be simulated without
   signing out.
 
 ## 1.4.2
