@@ -420,7 +420,7 @@ window.__ModuleLoader__.load({
         try {
           const response = await fetch(autostartUrl(), {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
+            headers: { 'content-type': 'text/plain;charset=UTF-8' },
             body: JSON.stringify({ enabled, silent: silent !== false }),
           })
           const body = await response.json()

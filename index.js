@@ -160,10 +160,37 @@ function exposeAutostart(ctx, executable, launcher, log) {
     kind: 'exact',
     path: AUTOSTART_PATH,
     handler: async (req, res) => {
-      const send = (status, body) => {
+      // The desktop page lives on dsh-app://app, so its calls reach this loopback
+      // route cross-origin; without these headers Chromium rejects the fetch before
+      // the handler ever runs. Only the shell's own origin is echoed back.
+      const origin = typeof req.headers.origin === 'string' ? req.headers.origin : ''
+      const allowed = origin === 'dsh-app://app' ? origin : null
+      // A served web page calls this route same-origin; any other origin is refused
+      // outright rather than merely hidden from the browser by CORS.
+      const host = typeof req.headers.host === 'string' ? req.headers.host : ''
+      if (origin !== '' && allowed === null && origin !== `http://${host}` && origin !== `https://${host}`) {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+        res.end(JSON.stringify({ ok: false, reason: 'origin' }))
+        return
+      }
+      const send = (status, body, extra = {}) => {
         const text = JSON.stringify(body)
-        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+        res.writeHead(status, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+          ...(allowed === null ? {} : { 'access-control-allow-origin': allowed }),
+          ...extra,
+        })
         res.end(text)
+      }
+      if (req.method === 'OPTIONS') {
+        send(204, {}, {
+          ...(allowed === null ? {} : { 'access-control-allow-origin': allowed }),
+          'access-control-allow-methods': 'GET, POST, OPTIONS',
+          'access-control-allow-headers': 'content-type',
+          'access-control-max-age': '600',
+        })
+        return
       }
 
       if (req.method === 'GET' || req.method === 'HEAD') {
