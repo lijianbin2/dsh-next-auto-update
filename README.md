@@ -91,9 +91,12 @@ launch is skipped quietly. The desktop app has no silent-start flag of
 its own, so this is a launcher-level hide: turning the switch off registers the
 executable directly, which opens the window as a normal launch does.
 
-The switch keeps its own record in `%LOCALAPPDATA%\dsh-next-auto-update\autostart.json`,
-and the Host half restores the Run entry if it disappears between launches, so an entry
-removed by a cleanup tool or a registry edit does not leave the switch silently dead.
+Start at sign-in uses two independent paths — the Run value and a copy of the same
+launcher in the Startup folder — and the launcher is idempotent, so both firing together
+start one instance. The switch keeps its own record in
+`%LOCALAPPDATA%\dsh-next-auto-update\autostart.json`, and the Host half restores whichever
+path disappears between launches, so an entry removed by a cleanup tool, a policy or a
+registry edit does not leave the switch silently dead.
 
 Windows only. On other platforms the switch reports that start at sign-in is
 unavailable.

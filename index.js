@@ -15,7 +15,7 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -184,6 +184,41 @@ function readAutostartIntent() {
   return undefined
 }
 
+/** The Startup folder entry used as a second, independent sign-in path. */
+function startupFolderPath() {
+  const appData = process.env.APPDATA ?? join(process.env.USERPROFILE ?? '', 'AppData', 'Roaming')
+  return join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'dsh-next-autostart.vbs')
+}
+
+/**
+ * Put the same launcher into the Startup folder, so a Run entry removed by a cleanup
+ * tool or a policy is not the only thing standing between a sign-in and DSH NEXT. The
+ * launcher is idempotent, so both paths firing together start one instance.
+ * @param launcher - the generated VBS to copy.
+ * @param log - the operation log writer.
+ * @returns whether the copy exists afterwards.
+ */
+function ensureStartupCopy(launcher, log) {
+  const target = startupFolderPath()
+  try {
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, readFileSync(launcher, 'utf8'), 'utf8')
+    return true
+  } catch (error) {
+    log(`could not write the Startup folder copy: ${error instanceof Error ? error.message : String(error)}`)
+    return false
+  }
+}
+
+/** Remove the Startup folder copy; a missing file is the state asked for. */
+function removeStartupCopy() {
+  try {
+    rmSync(startupFolderPath(), { force: true })
+  } catch {
+    // Nothing to remove.
+  }
+}
+
 function setAutostart(enabled, silent, executable, log) {
   if (process.platform !== 'win32') return { ok: false, reason: 'unsupported-platform' }
   let result
@@ -191,7 +226,10 @@ function setAutostart(enabled, silent, executable, log) {
     result = reg(['delete', RUN_KEY, '/v', RUN_VALUE, '/f'])
     if (result === undefined) return { ok: false, reason: 'reg-unavailable' }
     // Deleting an absent value is the state the caller asked for.
-    if (result.status === 0) rememberAutostartIntent(false, false)
+    if (result.status === 0) {
+      rememberAutostartIntent(false, false)
+      removeStartupCopy()
+    }
     return result.status === 0 ? { ok: true, changed: true } : { ok: true, changed: false }
   }
   if (silent) {
@@ -202,8 +240,10 @@ function setAutostart(enabled, silent, executable, log) {
       return { ok: false, reason: `launcher-write: ${error instanceof Error ? error.message : String(error)}` }
     }
     result = reg(['add', RUN_KEY, '/v', RUN_VALUE, '/t', 'REG_SZ', '/d', `wscript.exe "${launcher}"`, '/f'])
+    ensureStartupCopy(launcher, log)
   } else {
     result = reg(['add', RUN_KEY, '/v', RUN_VALUE, '/t', 'REG_SZ', '/d', `"${executable}"`, '/f'])
+    removeStartupCopy()
   }
   if (result === undefined) return { ok: false, reason: 'reg-unavailable' }
   if (result.status === 0) rememberAutostartIntent(true, silent)
@@ -463,6 +503,14 @@ export function apply(ctx) {
     // registry edit. The switch's own record puts it back, so an enabled switch does not
     // silently stop working.
     const intent = readAutostartIntent()
+    if (intent !== undefined && intent.enabled && intent.silent && !existsSync(startupFolderPath())) {
+      try {
+        ensureStartupCopy(ensureLauncher(executable, log), log)
+        log('restored the Startup folder copy')
+      } catch (error) {
+        log(`could not restore the Startup folder copy: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
     if (intent !== undefined && intent.enabled && !state.enabled) {
       const healed = setAutostart(true, intent.silent, executable, log)
       log(`restored a missing start-at-sign-in entry: ${healed.ok ? 'ok' : healed.reason}`)

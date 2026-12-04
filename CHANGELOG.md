@@ -45,6 +45,12 @@ carries at that moment — no npm publish and no Git tag are involved.
   an entry removed by a cleanup tool or a registry edit left the switch looking enabled
   while nothing started at sign-in.
 
+- Start at sign-in also writes the same launcher into the Startup folder, so one path
+  removed by a cleanup tool, a policy or a registry edit is not the only thing standing
+  between a sign-in and DSH NEXT; the launcher is idempotent, so both firing together
+  still start one instance. Disabling the switch removes both, and a start restores
+  whichever is missing.
+
 ## 1.4.2
 
 - The installer watcher stays off non-Windows hosts instead of trying to start a
