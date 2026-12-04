@@ -1,8 +1,9 @@
 # Changelog
 
-Versions follow semantic versioning and are cut **when a batch is published to the
-market**, not on every commit: ordinary work lands on `main` with `package.json`
-unchanged, and one bump covers everything since the last release. The market index
+Versions follow semantic versioning and are cut **only when the plugin is published to
+the market, on an explicit instruction to publish** — not on every commit and not after
+each fix. Between releases, work lands on `main` under the version already in
+`package.json`, and one bump covers everything since the last release. The market index
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment — no npm publish and no Git tag are involved.
 

@@ -148,33 +148,24 @@ MIT
 
 ## Versioning
 
-A version is cut only for a **substantial change that has been verified**, and that
-cut is also the moment the market entry is updated. Small fixes, copy edits, guards,
-logging and refactors accumulate on `main` without touching `package.json` and are
-released with the next substantial change.
+**The version changes only when the plugin is published to the market, and only on an
+explicit instruction to publish.** Between releases, changes accumulate on `main`
+under the version already in `package.json`: fixes, refactors, documentation and new
+behaviour all land without a bump, and nothing is sent to the market on its own.
 
-What counts as substantial:
+At a publish, one bump covers everything since the previous release, chosen by what the
+batch contains:
 
-| Content of the batch | Version | Market entry |
-| --- | --- | --- |
-| New user-visible capability, new preference, new platform, changed behaviour users must notice | **minor** (1.4.x → 1.5.0) | update it in the same release |
-| Requires a newer DSH baseline, changes the install path incompatibly, drops a supported platform, renames a preference key | **major** (1.x → 2.0.0) | update it |
-| Bug fixes, copy, guards, logging, performance, refactors | none yet — carried into the next substantial release | not touched |
+| Content of the batch | Version |
+| --- | --- |
+| Fixes, copy, guards, logging, performance, refactors | **patch** (1.5.3 → 1.5.4) |
+| Any new user-visible capability, new preference, new platform, changed behaviour users must notice | **minor** (1.5.x → 1.6.0) |
+| Requires a newer DSH baseline, changes the install path incompatibly, drops a supported platform, renames a preference key | **major** (1.x → 2.0.0) |
 
-Before a cut the change is exercised: the code parses, the touched behaviour is
-checked against the running app, and anything left unverified is stated in the
-release notes rather than assumed to work.
+The publish step is: bump `package.json` → move or add the `CHANGELOG.md` entry → push
+`main` → update the market entry if anything it states has changed. The market index
+reads this repository's commits, so the published version is what `main` carries at that
+moment — no npm publish and no Git tag are involved.
 
-A substantial change may therefore land on `main` **unreleased**: it sits under
-`Unreleased` in `CHANGELOG.md`, `package.json` keeps the last released version, and
-nothing is sent to the market. The bump and the market update happen only after that
-check passes.
-
-The publish step is: bump `package.json` → move the `Unreleased` entry to the new
-version in `CHANGELOG.md` → push `main` → update the market entry if anything it
-states has changed. The market index reads this repository's commits, so no npm
-publish and no Git tag are involved.
-
-Installing an update is a reinstall: this plugin deliberately does not update itself,
-so a new version arrives through `dsh plugin add
-lijianbin2/dsh-next-auto-update`.
+Installing an update is a reinstall: this plugin deliberately does not update itself, so
+a new version arrives through `dsh plugin add lijianbin2/dsh-next-auto-update`.
