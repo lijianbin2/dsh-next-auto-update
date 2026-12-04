@@ -93,6 +93,7 @@ unavailable.
   download, because whatever the shell downloads is what the plugin's Host half
   installs.
 - **Start DSH NEXT when I sign in**
+- **Start silently (tray only)** — only while the switch above is on
 - **Include pre-release plugin versions**
 
 ## What it does not touch

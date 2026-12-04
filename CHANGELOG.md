@@ -6,28 +6,24 @@ unchanged, and one bump covers everything since the last release. The market ind
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment — no npm publish and no Git tag are involved.
 
-## Unreleased (start at sign-in)
+## 1.5.0
 
 - **Start DSH NEXT when I sign in**: a switch in the panel writes or removes one
   per-user value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, with the
-  state read back from the registry. The page reaches it through a loopback route on
-  the Host half, which the Host answers only for an authenticated Peer. An earlier
-  build injected a per-process token into the served page for this; the desktop window
-  serves its own index, so that injection never ran there.
+  state read back from the registry. The page calls a loopback route on the Host half
+  with its own origin (`dsh-app://app/...`), which the desktop shell forwards to the
+  Host with the credentials only it can add; the route answers CORS and `OPTIONS` for
+  that origin and refuses every other one.
 - **Start silently (tray only)**: with this switch on, the entry runs
   `scripts/start-silent.vbs`, which launches the app and hides its main window through
   `user32!ShowWindow` — the desktop app has no silent-start flag of its own — leaving
   only the tray icon. Off registers the executable directly.
-- Verified so far, through the real module with a mock Host context: the registry
-  add/query/delete round trip, both entry shapes (`wscript.exe` and the plain path),
-  the route's token guard (403 without it), GET state, POST enable/disable, and a
-  rejected malformed body.
-- The page calls the route through its own origin (`dsh-app://app/...`), which the shell
-  forwards to the Host with the desktop credentials it alone can add; a direct call to
-  the loopback port carries no credentials and is refused. The route also answers CORS
-  and `OPTIONS` for the shell origin and refuses every other origin.
-- **Not yet verified**: the switches themselves in the running app, which needs a Host
-  restart to load the new Host half, and the tray-only launch at sign-in.
+- Verified in the running app: both switches render and toggle, the state survives a
+  reload, the Run value becomes `wscript.exe "...\start-silent.vbs"` when silent and
+  the plain executable when not, turning it off removes the value, and the launcher
+  reports `already running` instead of starting a second copy.
+- **Not verified**: the hide itself at a real sign-in, which cannot be simulated
+  without signing out.
 ## 1.4.2
 
 - The installer watcher stays off non-Windows hosts instead of trying to start a
