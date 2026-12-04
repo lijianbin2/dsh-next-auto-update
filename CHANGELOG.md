@@ -40,6 +40,11 @@ carries at that moment — no npm publish and no Git tag are involved.
   drive that appears while it is waiting is picked up within about a second, and it logs
   how long the app took to put its window up so the remaining delay is attributable.
 
+- The switch records what it asked for in `%LOCALAPPDATA%\dsh-next-auto-update\autostart.json`,
+  and the Host half restores a Run entry that disappeared between launches. Without that,
+  an entry removed by a cleanup tool or a registry edit left the switch looking enabled
+  while nothing started at sign-in.
+
 ## 1.4.2
 
 - The installer watcher stays off non-Windows hosts instead of trying to start a

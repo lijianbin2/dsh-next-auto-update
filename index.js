@@ -73,9 +73,15 @@ function ensureLauncher(executable, log) {
   return vbs
 }
 
+/** Remembers the switch state, so a Run entry that disappears can be put back. */
+const AUTOSTART_INTENT_NAME = 'autostart.json'
+
 /** The per-user Run key and value name that start DSH NEXT at sign-in. */
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
 const RUN_VALUE = 'DSH NEXT'
+
+/** Absolute path of the intent file described by {@link AUTOSTART_INTENT_NAME}. */
+const AUTOSTART_INTENT = join(launcherDir(), AUTOSTART_INTENT_NAME)
 
 
 /** The loopback route the page calls for start-at-sign-in. */
@@ -150,6 +156,34 @@ function readAutostart(executable) {
  * @param launcher - the hidden-launcher script to register when silent.
  * @returns whether the registry accepted the change.
  */
+/**
+ * Record what the switch asked for, so the Host can restore the Run entry if something
+ * removes it between launches.
+ * @param enabled - whether start at sign-in is wanted.
+ * @param silent - whether the silent launcher was chosen.
+ */
+function rememberAutostartIntent(enabled, silent) {
+  try {
+    mkdirSync(launcherDir(), { recursive: true })
+    writeFileSync(AUTOSTART_INTENT, JSON.stringify({ enabled, silent }), 'utf8')
+  } catch {
+    // Losing the record only costs the self-heal, never the switch itself.
+  }
+}
+
+/** The remembered switch state, or undefined when nothing was recorded. */
+function readAutostartIntent() {
+  try {
+    const parsed = JSON.parse(readFileSync(AUTOSTART_INTENT, 'utf8'))
+    if (parsed !== null && typeof parsed === 'object' && typeof parsed.enabled === 'boolean') {
+      return { enabled: parsed.enabled, silent: parsed.silent === true }
+    }
+  } catch {
+    // No record yet.
+  }
+  return undefined
+}
+
 function setAutostart(enabled, silent, executable, log) {
   if (process.platform !== 'win32') return { ok: false, reason: 'unsupported-platform' }
   let result
@@ -157,6 +191,7 @@ function setAutostart(enabled, silent, executable, log) {
     result = reg(['delete', RUN_KEY, '/v', RUN_VALUE, '/f'])
     if (result === undefined) return { ok: false, reason: 'reg-unavailable' }
     // Deleting an absent value is the state the caller asked for.
+    if (result.status === 0) rememberAutostartIntent(false, false)
     return result.status === 0 ? { ok: true, changed: true } : { ok: true, changed: false }
   }
   if (silent) {
@@ -171,6 +206,7 @@ function setAutostart(enabled, silent, executable, log) {
     result = reg(['add', RUN_KEY, '/v', RUN_VALUE, '/t', 'REG_SZ', '/d', `"${executable}"`, '/f'])
   }
   if (result === undefined) return { ok: false, reason: 'reg-unavailable' }
+  if (result.status === 0) rememberAutostartIntent(true, silent)
   return result.status === 0
     ? { ok: true, changed: true }
     : { ok: false, reason: (result.stderr ?? '').trim() || `exit ${result.status}` }
@@ -422,6 +458,18 @@ export function apply(ctx) {
     if (state.enabled && state.silent && typeof state.command === 'string' && state.command.includes(packageDir)) {
       const migrated = setAutostart(true, true, executable, log)
       log(`migrated a plugin-path launcher entry: ${migrated.ok ? 'ok' : migrated.reason}`)
+    }
+    // The Run entry can disappear between launches — a cleanup tool, a policy, a manual
+    // registry edit. The switch's own record puts it back, so an enabled switch does not
+    // silently stop working.
+    const intent = readAutostartIntent()
+    if (intent !== undefined && intent.enabled && !state.enabled) {
+      const healed = setAutostart(true, intent.silent, executable, log)
+      log(`restored a missing start-at-sign-in entry: ${healed.ok ? 'ok' : healed.reason}`)
+    } else if (intent !== undefined && !intent.enabled && state.enabled) {
+      // The switch said off but a value is present: trust the switch and remove it.
+      const cleared = setAutostart(false, false, executable, log)
+      log(`removed a start-at-sign-in entry the switch had turned off: ${cleared.ok ? 'ok' : cleared.reason}`)
     }
     log('autostart route ready')
   })
