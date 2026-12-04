@@ -158,7 +158,8 @@ MIT
 ## Versioning
 
 **The version changes only when the plugin is published to the market, and only on an
-explicit instruction to publish.** Between releases, changes accumulate on `main`
+explicit instruction to publish. The same instruction covers the market entry: no pull
+request against the list is opened, reopened or updated without it.** Between releases, changes accumulate on `main`
 under the version already in `package.json`: fixes, refactors, documentation and new
 behaviour all land without a bump, and nothing is sent to the market on its own.
 
