@@ -15,7 +15,6 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,12 +32,9 @@ const MIN_INSTALLER_BYTES = 50 * 1024 * 1024
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
 const RUN_VALUE = 'DSH NEXT'
 
-/** The page hands this header back on every autostart request. */
-const TOKEN_HEADER = 'x-dsh-auto-update-token'
 
-/** Where the page finds the autostart endpoint and its token. */
+/** The loopback route the page calls for start-at-sign-in. */
 const AUTOSTART_PATH = '/auto-update/autostart'
-const PAGE_GLOBAL = '__DSH_AUTO_UPDATE__'
 
 /** Launchers the wrapper may have disabled when it was killed mid-install. */
 const LAUNCHER_CANDIDATES = [
@@ -151,14 +147,15 @@ async function readJsonBody(req) {
 }
 
 /**
- * Expose the start-at-sign-in state to the page: one loopback route guarded by a
- * per-process token, and the token itself injected into the index document.
+ * Expose the start-at-sign-in state to the page through one loopback route. The
+ * route needs no secret of its own: the Host answers plugin routes only for an
+ * authenticated Peer, so an unauthenticated caller never reaches this handler.
  * @param ctx - the Host plugin context that carries `webServer`.
  * @param executable - the app path to register.
- * @param token - the per-process request token.
+ * @param launcher - the hidden-launcher script a silent entry runs.
  * @param log - the operation log writer.
  */
-function exposeAutostart(ctx, executable, launcher, token, log) {
+function exposeAutostart(ctx, executable, launcher, log) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: AUTOSTART_PATH,
@@ -168,10 +165,7 @@ function exposeAutostart(ctx, executable, launcher, token, log) {
         res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
         res.end(text)
       }
-      if (req.headers[TOKEN_HEADER] !== token) {
-        send(403, { ok: false, reason: 'token' })
-        return
-      }
+
       if (req.method === 'GET' || req.method === 'HEAD') {
         send(200, { ok: true, ...readAutostart(executable, launcher) })
         return
@@ -191,13 +185,10 @@ function exposeAutostart(ctx, executable, launcher, token, log) {
     },
   }), 'auto-update: autostart route')
 
-  ctx.effect(() => ctx.webServer.tapIndex(html => {
-    const script = `<script>window.${PAGE_GLOBAL}=${JSON.stringify({ path: AUTOSTART_PATH, token })}</script>`
-    return html.includes('</head>') ? html.replace('</head>', `${script}</head>`) : `${script}${html}`
-  }), 'auto-update: autostart token')
 }
 
 /**
+ * The newest finished installer below the shell's download directory, if it was
  * written after this process started.
  * @param updatesDir - `<home>/electron-user-data/next-updates`.
  * @param notBefore - epoch milliseconds; older files belong to earlier runs.
@@ -343,13 +334,13 @@ export function apply(ctx) {
   // Start at sign-in works on any Windows host, packaged app or not, so it is
   // registered before the installer watcher's own guards.
   const executable = appDir === undefined ? process.execPath : join(appDir, 'DSH NEXT.exe')
-  const token = randomBytes(16).toString('hex')
+
   ctx.inject(['webServer'], (webCtx) => {
     if (process.platform !== 'win32') {
       log(`platform ${process.platform}: start at sign-in is Windows-only`)
       return
     }
-    exposeAutostart(webCtx, executable, join(packageDir, 'scripts', 'start-silent.vbs'), token, log)
+    exposeAutostart(webCtx, executable, join(packageDir, 'scripts', 'start-silent.vbs'), log)
     log('autostart route ready')
   })
 

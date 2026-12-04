@@ -11,8 +11,9 @@ carries at that moment — no npm publish and no Git tag are involved.
 - **Start DSH NEXT when I sign in**: a switch in the panel writes or removes one
   per-user value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, with the
   state read back from the registry. The page reaches it through a loopback route on
-  the Host half that only answers requests carrying a per-process token injected into
-  the served page; a page without that token shows the switch disabled.
+  the Host half, which the Host answers only for an authenticated Peer. An earlier
+  build injected a per-process token into the served page for this; the desktop window
+  serves its own index, so that injection never ran there.
 - **Start silently (tray only)**: with this switch on, the entry runs
   `scripts/start-silent.vbs`, which launches the app and hides its main window through
   `user32!ShowWindow` — the desktop app has no silent-start flag of its own — leaving

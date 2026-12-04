@@ -26,6 +26,8 @@ window.__ModuleLoader__.load({
 
     const NS = 'autoUpdate'
     const PANEL_ID = 'auto-update'
+    /** The Host half's loopback route for start-at-sign-in. */
+    const AUTOSTART_PATH = '/auto-update/autostart'
     const OWN_PACKAGE = 'dsh-next-auto-update'
     const STORAGE_KEY = 'dsh-next-auto-update/v1'
     const RELEASES_URL = 'https://github.com/anywhere-labs/dsh-desktop/releases'
@@ -376,16 +378,8 @@ window.__ModuleLoader__.load({
        * as unsupported instead of guessing.
        */
       async function loadAutostart() {
-        const page = typeof window === 'undefined' ? undefined : window.__DSH_AUTO_UPDATE__
-        if (page === undefined || page === null || typeof page.path !== 'string' || typeof page.token !== 'string') {
-          patchAutostart({ status: 'unsupported' })
-          return
-        }
         try {
-          const response = await fetch(page.path, {
-            headers: { 'x-dsh-auto-update-token': page.token },
-            cache: 'no-store',
-          })
+          const response = await fetch(AUTOSTART_PATH, { cache: 'no-store' })
           const body = await response.json()
           if (body !== null && typeof body === 'object' && body.supported === false) {
             patchAutostart({ status: 'unsupported', enabled: false, error: null })
@@ -406,13 +400,12 @@ window.__ModuleLoader__.load({
        * @param enabled - the state to apply.
        */
       async function setAutostart(enabled, silent) {
-        const page = typeof window === 'undefined' ? undefined : window.__DSH_AUTO_UPDATE__
-        if (page === undefined || page === null || state.autostart.busy) return
+        if (state.autostart.busy) return
         patchAutostart({ busy: true, error: null })
         try {
-          const response = await fetch(page.path, {
+          const response = await fetch(AUTOSTART_PATH, {
             method: 'POST',
-            headers: { 'x-dsh-auto-update-token': page.token, 'content-type': 'application/json' },
+            headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ enabled, silent: silent !== false }),
           })
           const body = await response.json()

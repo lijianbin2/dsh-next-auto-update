@@ -67,9 +67,10 @@ outside that key, no elevation is needed, and the switch shows the state read ba
 from the registry rather than a cached guess.
 
 The page reaches the registry through the plugin's Host half: a loopback route
-`/auto-update/autostart` that answers only requests carrying a per-process token, and
-that token is injected into the served page. A build whose Host half is not loaded
-shows the switch disabled with a note instead of pretending to work.
+`/auto-update/autostart`. That route needs no secret of its own — the Host answers
+plugin routes only for an authenticated Peer, so an unauthenticated caller never
+reaches the handler. A build whose Host half is not loaded answers nothing, and the
+switch then shows as unavailable instead of pretending to work.
 
 The second switch, **Start silently (tray only)**, makes the entry run
 `scripts/start-silent.vbs` instead of the executable. The VBS starts
