@@ -10,8 +10,12 @@
 
 param(
   [string] $AppDir = 'C:\Users\1\AppData\Local\Programs\DSH NEXT',
+  [string] $DataDirectory = 'H:\DSH\.dsh',
   [string] $LogPath = '',
-  [int] $WaitSeconds = 45
+  [int] $WaitSeconds = 45,
+  # How long to wait for the data directory to appear before giving up on this launch.
+  [int] $DataWaitSeconds = 300,
+  [int] $DataPollSeconds = 3
 )
 
 $ErrorActionPreference = 'Continue'
@@ -43,6 +47,30 @@ if (@(Get-AppProcesses).Count -gt 0) {
   exit 0
 }
 
+# Wait for the data directory before starting anything. DSH NEXT asks which data
+# directory to use when the recorded one is unreachable, and that native dialog appears
+# whether or not the window is shown; not starting the app is the only way to keep a
+# sign-in launch quiet while the drive is still missing.
+if (-not [string]::IsNullOrWhiteSpace($DataDirectory)) {
+  if (-not (Test-Path -LiteralPath $DataDirectory)) {
+    Write-Log "waiting up to $DataWaitSeconds s for the data directory: $DataDirectory"
+    $dataDeadline = (Get-Date).AddSeconds($DataWaitSeconds)
+    while ((Get-Date) -lt $dataDeadline) {
+      Start-Sleep -Seconds $DataPollSeconds
+      if (@(Get-AppProcesses).Count -gt 0) {
+        Write-Log 'started by someone else while waiting; nothing to do'
+        exit 0
+      }
+      if (Test-Path -LiteralPath $DataDirectory) { break }
+    }
+    if (-not (Test-Path -LiteralPath $DataDirectory)) {
+      Write-Log "data directory still missing after $DataWaitSeconds s; not starting"
+      exit 0
+    }
+    Write-Log 'data directory appeared; continuing'
+  }
+}
+
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -61,8 +89,9 @@ $deadline = (Get-Date).AddSeconds($WaitSeconds)
 $hidden = 0
 while ((Get-Date) -lt $deadline) {
   Start-Sleep -Milliseconds 400
-  $windows = Get-Process -Name 'DSH NEXT' -ErrorAction SilentlyContinue |
-    Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }
+  # Only this installation's windows: another DSH NEXT (or a debug build) must not be
+  # touched just because it shares the process name.
+  $windows = Get-AppProcesses | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }
   foreach ($process in $windows) {
     try {
       if ([DshWindow]::IsWindowVisible($process.MainWindowHandle)) {

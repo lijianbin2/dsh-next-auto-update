@@ -6,6 +6,15 @@ unchanged, and one bump covers everything since the last release. The market ind
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment — no npm publish and no Git tag are involved.
 
+## 1.5.2
+
+- The sign-in launcher waits up to five minutes for the data directory recorded by the
+  desktop app before starting anything. With a removable drive absent, DSH NEXT would
+  otherwise ask which data directory to use in a native dialog — shown before any window
+  and impossible to suppress from a plugin — so the launcher simply does not start the
+  app until the directory is back, and gives up quietly when it does not appear.
+- The window-hiding loop only touches processes started from this installation; it used
+  to match any process named `DSH NEXT`, so another build's window could be hidden.
 ## 1.5.1
 
 - The sign-in launcher is written to `%LOCALAPPDATA%\dsh-next-auto-update` instead of

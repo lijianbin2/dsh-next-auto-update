@@ -80,7 +80,11 @@ so the entry never depends on where the plugin itself lives — a plugin kept on
 removable drive would otherwise break start at sign-in. The VBS starts the paired
 `start-silent.ps1` with no console window, and that script launches the app and hides
 its main window through `user32!ShowWindow`, leaving only the tray icon; it does
-nothing when the app is already running. The desktop app has no silent-start flag of
+nothing when the app is already running, and it only ever touches processes started
+from this installation. Before starting anything it waits up to five minutes for the
+data directory recorded by the desktop app, because a missing data directory makes DSH
+NEXT ask which one to use in a native dialog shown before any window — a dialog no
+plugin can suppress. If the directory never appears, that launch is skipped quietly. The desktop app has no silent-start flag of
 its own, so this is a launcher-level hide: turning the switch off registers the
 executable directly, which opens the window as a normal launch does.
 
