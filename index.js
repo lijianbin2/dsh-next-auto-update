@@ -302,6 +302,13 @@ function exposeAutostart(ctx, executable, log) {
         res.end(JSON.stringify({ ok: false, reason: 'origin' }))
         return
       }
+      // A browser always sends Origin on a cross-origin request; a state change with no
+      // Origin at all comes from a script or a form post, which this route does not serve.
+      if (origin === '' && req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+        res.end(JSON.stringify({ ok: false, reason: 'origin-required' }))
+        return
+      }
       const send = (status, body, extra = {}) => {
         const text = JSON.stringify(body)
         res.writeHead(status, {

@@ -55,6 +55,10 @@ carries at that moment — no npm publish and no Git tag are involved.
   value written by an earlier build is removed on every start, so the two never coexist,
   and a copy that disappears is restored from the switch record.
 
+- The start-at-sign-in route refuses a state-changing request that carries no `Origin` at
+  all, so a form post from another page cannot toggle it; reads stay open, since the
+  desktop page itself calls the route from `dsh-app://app`.
+
 ## 1.4.2
 
 - The installer watcher stays off non-Windows hosts instead of trying to start a
