@@ -82,9 +82,11 @@ removable drive would otherwise break start at sign-in. The VBS starts the paire
 its main window through `user32!ShowWindow`, leaving only the tray icon; it does
 nothing when the app is already running, and it only ever touches processes started
 from this installation. Before starting anything it waits up to five minutes for the
-data directory recorded by the desktop app, because a missing data directory makes DSH
-NEXT ask which one to use in a native dialog shown before any window — a dialog no
-plugin can suppress. If the directory never appears, that launch is skipped quietly. The desktop app has no silent-start flag of
+data directory DSH NEXT currently uses — resolved at run time from the desktop app's
+recorded choice, then `DSH_DESKTOP_NEXT_HOME`, then `DSH_HOME`, then `~/.dsh` — because a
+missing data directory makes DSH NEXT ask which one to use in a native dialog shown
+before any window, a dialog no plugin can suppress. If the directory never appears, that
+launch is skipped quietly. The desktop app has no silent-start flag of
 its own, so this is a launcher-level hide: turning the switch off registers the
 executable directly, which opens the window as a normal launch does.
 

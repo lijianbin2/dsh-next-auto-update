@@ -6,6 +6,12 @@ unchanged, and one bump covers everything since the last release. The market ind
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment — no npm publish and no Git tag are involved.
 
+## 1.5.3
+
+- The launcher resolves the data directory **at run time** instead of carrying a path
+  captured when the switch was turned on: it reads the desktop app's recorded choice,
+  then `DSH_DESKTOP_NEXT_HOME`, then `DSH_HOME`, then `~/.dsh`. Moving the data directory
+  no longer leaves the wait watching a stale path.
 ## 1.5.2
 
 - The sign-in launcher waits up to five minutes for the data directory recorded by the

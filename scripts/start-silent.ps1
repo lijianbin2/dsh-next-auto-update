@@ -10,7 +10,7 @@
 
 param(
   [string] $AppDir = 'C:\Users\1\AppData\Local\Programs\DSH NEXT',
-  [string] $DataDirectory = 'H:\DSH\.dsh',
+  [string] $DataDirectory = '',
   [string] $LogPath = '',
   [int] $WaitSeconds = 45,
   # How long to wait for the data directory to appear before giving up on this launch.
@@ -30,6 +30,24 @@ function Write-Log([string] $message) {
   } catch { }
 }
 
+function Get-DshDataDirectory {
+  # Mirror the desktop app's own resolution: the choice it recorded wins, then its
+  # environment variable, then DSH_HOME, then the default home directory. Reading it
+  # here means the launcher follows a changed data directory instead of a stale path
+  # captured when the switch was turned on.
+  $locationFile = Join-Path $env:APPDATA 'DSH NEXT\home\desktop-next-location.json'
+  try {
+    if (Test-Path -LiteralPath $locationFile) {
+      $recorded = Get-Content -LiteralPath $locationFile -Raw -ErrorAction Stop | ConvertFrom-Json
+      if ($recorded -and $recorded.home -and $recorded.home.Trim().Length -gt 0) { return $recorded.home }
+    }
+  } catch { }
+  foreach ($candidate in @($env:DSH_DESKTOP_NEXT_HOME, $env:DSH_HOME)) {
+    if ($candidate -and $candidate.Trim().Length -gt 0) { return $candidate }
+  }
+  if ($env:USERPROFILE) { return (Join-Path $env:USERPROFILE '.dsh') }
+  return ''
+}
 function Get-AppProcesses {
   Get-Process -Name 'DSH NEXT' -ErrorAction SilentlyContinue | Where-Object {
     try { $_.Path -and $_.Path.StartsWith($AppDir, [System.StringComparison]::OrdinalIgnoreCase) } catch { $false }
@@ -51,6 +69,10 @@ if (@(Get-AppProcesses).Count -gt 0) {
 # directory to use when the recorded one is unreachable, and that native dialog appears
 # whether or not the window is shown; not starting the app is the only way to keep a
 # sign-in launch quiet while the drive is still missing.
+if ([string]::IsNullOrWhiteSpace($DataDirectory)) {
+  $DataDirectory = Get-DshDataDirectory
+  if (-not [string]::IsNullOrWhiteSpace($DataDirectory)) { Write-Log "data directory in use: $DataDirectory" }
+}
 if (-not [string]::IsNullOrWhiteSpace($DataDirectory)) {
   if (-not (Test-Path -LiteralPath $DataDirectory)) {
     Write-Log "waiting up to $DataWaitSeconds s for the data directory: $DataDirectory"

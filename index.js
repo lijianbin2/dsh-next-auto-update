@@ -54,7 +54,6 @@ function ensureLauncher(executable, log) {
   const scriptSource = join(packageDir, 'scripts', 'start-silent.ps1')
   const scriptText = readFileSync(scriptSource, 'utf8')
     .replace(/\[string\] \$AppDir = '[^']*'/u, `[string] $AppDir = '${dirname(executable).replace(/'/gu, "''")}'`)
-    .replace(/\[string\] \$DataDirectory = '[^']*'/u, `[string] $DataDirectory = '${dataDirectory().replace(/'/gu, "''")}'`)
   writeFileSync(ps1, scriptText, 'utf8')
   const vbsText = [
     "' Start DSH NEXT without showing its window. Written by dsh-next-auto-update.",
@@ -470,23 +469,3 @@ export function apply(ctx) {
   }, 'auto-update: installer watcher')
 }
 
-/**
- * The data directory DSH NEXT will use, so the launcher can wait for it: the choice
- * recorded by the desktop app wins, then DSH_HOME, then the default.
- * @returns the absolute data directory.
- */
-function dataDirectory() {
-  const appData = process.env.APPDATA ?? join(process.env.USERPROFILE ?? '', 'AppData', 'Roaming')
-  const recorded = join(appData, 'DSH NEXT', 'home', 'desktop-next-location.json')
-  try {
-    const parsed = JSON.parse(readFileSync(recorded, 'utf8'))
-    if (parsed !== null && typeof parsed === 'object' && typeof parsed.home === 'string' && parsed.home.length > 0) {
-      return parsed.home
-    }
-  } catch {
-    // No recorded choice: fall through to the environment or the default.
-  }
-  const fromEnvironment = process.env.DSH_HOME
-  if (typeof fromEnvironment === 'string' && fromEnvironment.length > 0) return fromEnvironment
-  return join(process.env.USERPROFILE ?? '', '.dsh')
-}
