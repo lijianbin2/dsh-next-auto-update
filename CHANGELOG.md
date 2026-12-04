@@ -22,8 +22,10 @@ carries at that moment — no npm publish and no Git tag are involved.
   add/query/delete round trip, both entry shapes (`wscript.exe` and the plain path),
   the route's token guard (403 without it), GET state, POST enable/disable, and a
   rejected malformed body.
-- The route answers cross-origin calls from the desktop page (`dsh-app://app`) with the
-  CORS headers Chromium requires, answers `OPTIONS`, and refuses any other origin.
+- The page calls the route through its own origin (`dsh-app://app/...`), which the shell
+  forwards to the Host with the desktop credentials it alone can add; a direct call to
+  the loopback port carries no credentials and is refused. The route also answers CORS
+  and `OPTIONS` for the shell origin and refuses every other origin.
 - **Not yet verified**: the switches themselves in the running app, which needs a Host
   restart to load the new Host half, and the tray-only launch at sign-in.
 ## 1.4.2

@@ -164,7 +164,7 @@ function exposeAutostart(ctx, executable, launcher, log) {
       // route cross-origin; without these headers Chromium rejects the fetch before
       // the handler ever runs. Only the shell's own origin is echoed back.
       const origin = typeof req.headers.origin === 'string' ? req.headers.origin : ''
-      const allowed = origin === 'dsh-app://app' ? origin : null
+      const allowed = origin === 'dsh-app://app' || origin === 'null' ? origin : null
       // A served web page calls this route same-origin; any other origin is refused
       // outright rather than merely hidden from the browser by CORS.
       const host = typeof req.headers.host === 'string' ? req.headers.host : ''

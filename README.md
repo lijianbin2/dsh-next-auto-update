@@ -67,12 +67,11 @@ outside that key, no elevation is needed, and the switch shows the state read ba
 from the registry rather than a cached guess.
 
 The page reaches the registry through the plugin's Host half: a loopback route
-`/auto-update/autostart`. The desktop window serves its own document and forwards
-other paths itself, so the page addresses that route through the Host base URL the
-transport global carries; a served web page answers on its own origin. The route needs
-no secret of its own — the Host answers plugin routes only for an authenticated Peer,
-and the shell adds the desktop credentials to these requests. A build whose Host half
-is not loaded answers nothing, and the switch then shows as unavailable.
+`/auto-update/autostart`, called with the page's own origin (`dsh-app://app/...`). The
+desktop shell forwards such a request to the Host and adds the credentials only it can
+add — a direct call to the loopback port carries none and is refused — and the route
+also answers CORS and `OPTIONS` for that origin while refusing every other one. A build
+whose Host half is not loaded answers nothing, and the switch then shows as unavailable.
 
 The second switch, **Start silently (tray only)**, makes the entry run
 `scripts/start-silent.vbs` instead of the executable. The VBS starts

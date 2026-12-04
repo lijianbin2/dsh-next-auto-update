@@ -29,20 +29,6 @@ window.__ModuleLoader__.load({
     /** The Host half's loopback route for start-at-sign-in. */
     const AUTOSTART_PATH = '/auto-update/autostart'
 
-    /**
-     * The absolute address of the start-at-sign-in route. The desktop window serves
-     * its own document, so a relative path is forwarded by the shell protocol handler
-     * instead of reaching the Host; the transport global carries the Host base URL
-     * there. A served web page has no such global and answers on its own origin.
-     * @returns the URL to call.
-     */
-    function autostartUrl() {
-      const transport = typeof window === 'undefined' ? undefined : window.__DSH_TRANSPORT__
-      const base = transport !== null && transport !== undefined && typeof transport.streamBaseUrl === 'string'
-        ? transport.streamBaseUrl
-        : ''
-      return `${base.replace(/\/+$/u, '')}${AUTOSTART_PATH}`
-    }
     const OWN_PACKAGE = 'dsh-next-auto-update'
     const STORAGE_KEY = 'dsh-next-auto-update/v1'
     const RELEASES_URL = 'https://github.com/anywhere-labs/dsh-desktop/releases'
@@ -394,7 +380,7 @@ window.__ModuleLoader__.load({
        */
       async function loadAutostart() {
         try {
-          const response = await fetch(autostartUrl(), { cache: 'no-store' })
+          const response = await fetch(AUTOSTART_PATH, { cache: 'no-store' })
           const body = await response.json()
           if (body !== null && typeof body === 'object' && body.supported === false) {
             patchAutostart({ status: 'unsupported', enabled: false, error: null })
@@ -418,7 +404,7 @@ window.__ModuleLoader__.load({
         if (state.autostart.busy) return
         patchAutostart({ busy: true, error: null })
         try {
-          const response = await fetch(autostartUrl(), {
+          const response = await fetch(AUTOSTART_PATH, {
             method: 'POST',
             headers: { 'content-type': 'text/plain;charset=UTF-8' },
             body: JSON.stringify({ enabled, silent: silent !== false }),
