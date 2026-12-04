@@ -58,6 +58,21 @@ most once every six hours; an interrupted pass (a reload during the run) resumes
 after 90 seconds. Preferences and the last report live in the window's local
 storage, and two DSH windows cannot run a pass at the same time.
 
+## Start at sign-in
+
+The page carries a **Start DSH NEXT when I sign in** switch. Turning it on registers
+one per-user value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+(`DSH NEXT` = the app executable); turning it off removes it. Nothing is written
+outside that key, no elevation is needed, and the switch shows the state read back
+from the registry rather than a cached guess.
+
+The page reaches the registry through the plugin's Host half: a loopback route
+`/auto-update/autostart` that answers only requests carrying a per-process token, and
+that token is injected into the served page. A build whose Host half is not loaded
+shows the switch disabled with a note instead of pretending to work.
+
+Windows only. On other platforms the switch reports that start at sign-in is
+unavailable.
 ## Preferences
 
 - **Update installed plugins on launch**
@@ -66,6 +81,7 @@ storage, and two DSH windows cannot run a pass at the same time.
   panel then offers a **Download and install** button. The switch controls the
   download, because whatever the shell downloads is what the plugin's Host half
   installs.
+- **Start DSH NEXT when I sign in**
 - **Include pre-release plugin versions**
 
 ## What it does not touch
@@ -111,25 +127,27 @@ MIT
 
 ## Versioning
 
-A version is cut **when the plugin is published to the market**, not on every
-commit. Ordinary work lands on `main` without touching `package.json`; when a batch
-is ready to publish, one bump covers everything since the last release, and that is
-the version a storefront shows — the market index reads this repository's commits,
-so no npm publish and no Git tag are involved.
+A version is cut only for a **substantial change that has been verified**, and that
+cut is also the moment the market entry is updated. Small fixes, copy edits, guards,
+logging and refactors accumulate on `main` without touching `package.json` and are
+released with the next substantial change.
 
-What the bump is decided by the contents of that batch:
+What counts as substantial:
 
-| Content of the batch | Version |
-| --- | --- |
-| Bug fixes, copy fixes, guards, logging, performance, refactors | **patch** (1.4.2 → 1.4.3) |
-| Any new user-visible capability, new preference, new platform, changed behaviour users must notice | **minor** (1.4.x → 1.5.0) |
-| Requires a newer DSH baseline, changes the install path incompatibly, drops a supported platform, or renames a preference key | **major** (1.x → 2.0.0) |
+| Content of the batch | Version | Market entry |
+| --- | --- | --- |
+| New user-visible capability, new preference, new platform, changed behaviour users must notice | **minor** (1.4.x → 1.5.0) | update it in the same release |
+| Requires a newer DSH baseline, changes the install path incompatibly, drops a supported platform, renames a preference key | **major** (1.x → 2.0.0) | update it |
+| Bug fixes, copy, guards, logging, performance, refactors | none yet — carried into the next substantial release | not touched |
 
-The publish step is: decide the version from the batch → bump `package.json` → add
-the `CHANGELOG.md` entry → push `main` → update the market entry if anything it
-states has changed. Pre-releases (1.5.0-rc.1) are for changes that need testing
-against a specific harness build.
+Before a cut the change is exercised: the code parses, the touched behaviour is
+checked against the running app, and anything left unverified is stated in the
+release notes rather than assumed to work.
 
-Installing an update is a reinstall: this plugin deliberately does not update
-itself, so a new version arrives through `dsh plugin add
+The publish step is: bump `package.json` → add the `CHANGELOG.md` entry → push
+`main` → update the market entry if anything it states has changed. The market index
+reads this repository's commits, so no npm publish and no Git tag are involved.
+
+Installing an update is a reinstall: this plugin deliberately does not update itself,
+so a new version arrives through `dsh plugin add
 lijianbin2/dsh-next-auto-update`.

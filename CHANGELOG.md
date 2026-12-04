@@ -6,6 +6,16 @@ unchanged, and one bump covers everything since the last release. The market ind
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment — no npm publish and no Git tag are involved.
 
+## 1.5.0
+
+- **Start DSH NEXT when I sign in**: a switch in the panel writes or removes one
+  per-user value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, with the
+  state read back from the registry. The page reaches it through a loopback route on
+  the Host half that only answers requests carrying a per-process token injected into
+  the served page; a page without that token shows the switch disabled.
+- Verified: the registry add/query/delete round trip, the route's token guard (403
+  without it), GET state, POST enable and disable, and a rejected malformed body. The
+  panel itself needs a Host restart to pick up the new Host half.
 ## 1.4.2
 
 - The installer watcher stays off non-Windows hosts instead of trying to start a

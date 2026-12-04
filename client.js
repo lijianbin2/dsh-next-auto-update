@@ -105,6 +105,11 @@ window.__ModuleLoader__.load({
         prefApp: 'Update DSH NEXT on launch',
         prefAppInstall: 'Install app updates and restart automatically',
         prefPrerelease: 'Include pre-release plugin versions',
+        prefAutostart: 'Start DSH NEXT when I sign in',
+        autostartUnsupported: 'Start at sign-in is available in the Windows desktop app only.',
+        autostartFailed: 'The start-at-sign-in entry could not be changed: {reason}',
+        autostartOn: 'Registered to start at sign-in.',
+        autostartOff: 'Not started at sign-in.',
         footer: 'A plugin update applies right away; an app update restarts DSH NEXT. Launch runs happen at most every six hours.',
         runManual: 'manual',
         runAuto: 'automatic',
@@ -171,6 +176,11 @@ window.__ModuleLoader__.load({
         prefApp: '启动时自动更新 DSH NEXT',
         prefAppInstall: '自动安装应用更新并重启',
         prefPrerelease: '包含插件的预发布版本',
+        prefAutostart: '登录 Windows 时自动启动 DSH NEXT',
+        autostartUnsupported: '开机自启仅在 Windows 桌面应用中可用。',
+        autostartFailed: '开机自启设置未能修改：{reason}',
+        autostartOn: '已在登录时自动启动。',
+        autostartOff: '未设置为登录时自动启动。',
         footer: '插件更新立即生效；应用更新会重启 DSH NEXT。启动运行最多每六小时一次。',
         runManual: '手动',
         runAuto: '自动',
@@ -295,6 +305,8 @@ window.__ModuleLoader__.load({
         plugins: storedReport !== null && Array.isArray(storedReport.plugins) ? storedReport.plugins : [],
         prefs,
         localeRevision: ctx.locale.getSnapshot().revision,
+        /** Start-at-sign-in, read from and written through the Host half. */
+        autostart: { status: 'unknown', enabled: false, busy: false, error: null },
       }
       const listeners = new Set()
       let launchTimer = null
@@ -345,6 +357,71 @@ window.__ModuleLoader__.load({
       /** Replace one plugin row, preserving its position. */
       function patchPlugin(name, change) {
         update({ plugins: state.plugins.map(row => (row.name === name ? { ...row, ...change } : row)) })
+      }
+
+      /** Merge a change into the start-at-sign-in section. */
+      function patchAutostart(change) {
+        update({ autostart: { ...state.autostart, ...change } })
+      }
+
+      /**
+       * Ask the Host half for the current start-at-sign-in state. A page without
+       * the injected token (an older Host half, or a plain browser) shows the row
+       * as unsupported instead of guessing.
+       */
+      async function loadAutostart() {
+        const page = typeof window === 'undefined' ? undefined : window.__DSH_AUTO_UPDATE__
+        if (page === undefined || page === null || typeof page.path !== 'string' || typeof page.token !== 'string') {
+          patchAutostart({ status: 'unsupported' })
+          return
+        }
+        try {
+          const response = await fetch(page.path, {
+            headers: { 'x-dsh-auto-update-token': page.token },
+            cache: 'no-store',
+          })
+          const body = await response.json()
+          if (body !== null && typeof body === 'object' && body.supported === false) {
+            patchAutostart({ status: 'unsupported', enabled: false, error: null })
+            return
+          }
+          if (!response.ok || body === null || typeof body !== 'object') {
+            patchAutostart({ status: 'unsupported', error: failureText(body) })
+            return
+          }
+          patchAutostart({ status: 'ready', enabled: body.enabled === true, error: null })
+        } catch (error) {
+          patchAutostart({ status: 'unsupported', error: failureText(error) })
+        }
+      }
+
+      /**
+       * Turn the start-at-sign-in entry on or off.
+       * @param enabled - the state to apply.
+       */
+      async function setAutostart(enabled) {
+        const page = typeof window === 'undefined' ? undefined : window.__DSH_AUTO_UPDATE__
+        if (page === undefined || page === null || state.autostart.busy) return
+        patchAutostart({ busy: true, error: null })
+        try {
+          const response = await fetch(page.path, {
+            method: 'POST',
+            headers: { 'x-dsh-auto-update-token': page.token, 'content-type': 'application/json' },
+            body: JSON.stringify({ enabled }),
+          })
+          const body = await response.json()
+          if (!response.ok || body === null || typeof body !== 'object' || body.ok !== true) {
+            patchAutostart({
+              busy: false,
+              enabled: body !== null && typeof body === 'object' && typeof body.enabled === 'boolean' ? body.enabled : state.autostart.enabled,
+              error: failureText(body !== null && typeof body === 'object' && body.reason !== undefined ? body.reason : body),
+            })
+            return
+          }
+          patchAutostart({ busy: false, status: 'ready', enabled: body.enabled === true, error: null })
+        } catch (error) {
+          patchAutostart({ busy: false, error: failureText(error) })
+        }
       }
 
       /** Persist the preferences and the current report. */
@@ -860,6 +937,8 @@ window.__ModuleLoader__.load({
         openReleasePage,
         setPreference,
         updateProgress,
+        loadAutostart,
+        setAutostart,
         /** Re-render after a language switch without touching the report. */
         relocalized(revision) {
           if (revision === state.localeRevision) return
@@ -920,6 +999,7 @@ window.__ModuleLoader__.load({
         .dsh-next-auto-update-pref:first-child { border-top: 0; }
         .dsh-next-auto-update-switch { box-sizing: border-box; position: relative; flex: 0 0 auto; width: 36px; height: 20px; padding: 2px; border: 0; border-radius: 999px; corner-shape: round; background: var(--dsw-alias-border-l3); cursor: pointer; }
         .dsh-next-auto-update-switch[aria-checked="true"] { background: var(--dsw-alias-brand-primary); }
+        .dsh-next-auto-update-switch:disabled { cursor: default; opacity: 0.45; }
         .dsh-next-auto-update-switch:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
         .dsh-next-auto-update-knob { display: block; width: 16px; height: 16px; border-radius: 50%; corner-shape: round; background: var(--dsw-alias-switch-thumb); transition: transform 120ms ease; }
         .dsh-next-auto-update-switch[aria-checked="true"] .dsh-next-auto-update-knob { transform: translateX(16px); background: var(--dsw-alias-label-primary-foreground); }
@@ -928,13 +1008,14 @@ window.__ModuleLoader__.load({
     }
 
     /** The switch every preference row uses. */
-    function Switch({ checked, label, onToggle }) {
+    function Switch({ checked, label, onToggle, disabled }) {
       return h('button', {
         type: 'button',
         className: 'dsh-next-auto-update-switch',
         role: 'switch',
         'aria-checked': checked === true ? 'true' : 'false',
         'aria-label': label,
+        disabled: disabled === true,
         onClick: onToggle,
       }, h('span', { className: 'dsh-next-auto-update-knob' }))
     }
@@ -1134,6 +1215,23 @@ window.__ModuleLoader__.load({
               h('h2', { className: 'dsh-next-auto-update-card-title' }, t('prefsSection'))),
             h('div', null,
               h('div', { className: 'dsh-next-auto-update-pref' },
+                h('span', null, t('prefAutostart')),
+                h(Switch, {
+                  checked: snapshot.autostart.enabled === true,
+                  label: t('prefAutostart'),
+                  disabled: snapshot.autostart.status !== 'ready' || snapshot.autostart.busy === true,
+                  onToggle: () => { void controller.setAutostart(snapshot.autostart.enabled !== true) },
+                })),
+              snapshot.autostart.status === 'ready'
+                ? h('div', { className: 'dsh-next-auto-update-hint' },
+                    snapshot.autostart.enabled === true ? t('autostartOn') : t('autostartOff'))
+                : snapshot.autostart.status === 'unsupported'
+                  ? h('div', { className: 'dsh-next-auto-update-hint' }, t('autostartUnsupported'))
+                  : null,
+              snapshot.autostart.error !== null && snapshot.autostart.error !== undefined
+                ? h('div', { className: 'dsh-next-auto-update-hint dsh-next-auto-update-bad' }, t('autostartFailed', { reason: snapshot.autostart.error }))
+                : null,
+              h('div', { className: 'dsh-next-auto-update-pref' },
                 h('span', null, t('prefPlugins')),
                 h(Switch, {
                   checked: snapshot.prefs.plugins === true,
@@ -1194,6 +1292,7 @@ window.__ModuleLoader__.load({
             label: () => controller.t('panel'),
           }, AutoUpdateIcon))
           controller.scheduleLaunchRun()
+          void controller.loadAutostart()
         }
 
         let dispose

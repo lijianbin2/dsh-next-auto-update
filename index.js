@@ -14,7 +14,8 @@
  * happens at all.
  */
 
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,6 +28,17 @@ const POLL_INTERVAL_MS = 2000
 
 /** A file smaller than this is not a finished 350 MB installer. */
 const MIN_INSTALLER_BYTES = 50 * 1024 * 1024
+
+/** The per-user Run key and value name that start DSH NEXT at sign-in. */
+const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+const RUN_VALUE = 'DSH NEXT'
+
+/** The page hands this header back on every autostart request. */
+const TOKEN_HEADER = 'x-dsh-auto-update-token'
+
+/** Where the page finds the autostart endpoint and its token. */
+const AUTOSTART_PATH = '/auto-update/autostart'
+const PAGE_GLOBAL = '__DSH_AUTO_UPDATE__'
 
 /** Launchers the wrapper may have disabled when it was killed mid-install. */
 const LAUNCHER_CANDIDATES = [
@@ -54,7 +66,126 @@ function restoreLaunchers(log) {
 }
 
 /**
- * The newest finished installer below the shell's download directory, if it was
+ * Run `reg.exe` quietly and return its exit status and output.
+ * @param args - command arguments.
+ * @returns the finished process, or undefined when it could not start.
+ */
+function reg(args) {
+  try {
+    return spawnSync('reg.exe', args, { windowsHide: true, encoding: 'utf8' })
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Whether the per-user Run key currently starts DSH NEXT.
+ * @param executable - the path a start-at-sign-in entry should carry.
+ * @returns the state the page renders, with the registered command when present.
+ */
+function readAutostart(executable) {
+  if (process.platform !== 'win32') return { supported: false, enabled: false }
+  const result = reg(['query', RUN_KEY, '/v', RUN_VALUE])
+  if (result === undefined) return { supported: false, enabled: false }
+  const enabled = result.status === 0
+  const match = enabled ? /REG_SZ\s+(.+)$/mu.exec(result.stdout ?? '') : null
+  return {
+    supported: true,
+    enabled,
+    command: match === null ? null : match[1].trim(),
+    executable,
+    expected: `"${executable}"`,
+  }
+}
+
+/**
+ * Add or remove the per-user start-at-sign-in entry.
+ * @param enabled - whether DSH NEXT should start when the user signs in.
+ * @param executable - the path to register.
+ * @returns whether the registry accepted the change.
+ */
+function setAutostart(enabled, executable) {
+  if (process.platform !== 'win32') return { ok: false, reason: 'unsupported-platform' }
+  const result = enabled
+    ? reg(['add', RUN_KEY, '/v', RUN_VALUE, '/t', 'REG_SZ', '/d', `"${executable}"`, '/f'])
+    : reg(['delete', RUN_KEY, '/v', RUN_VALUE, '/f'])
+  if (result === undefined) return { ok: false, reason: 'reg-unavailable' }
+  if (!enabled && result.status !== 0) {
+    // Deleting an absent value is the state the caller asked for.
+    return { ok: true, changed: false }
+  }
+  return result.status === 0
+    ? { ok: true, changed: true }
+    : { ok: false, reason: (result.stderr ?? '').trim() || `exit ${result.status}` }
+}
+
+/**
+ * Read a small JSON request body.
+ * @param req - the incoming request.
+ * @returns the parsed object, or undefined when it is not JSON.
+ */
+async function readJsonBody(req) {
+  let text = ''
+  for await (const chunk of req) {
+    text += chunk
+    if (text.length > 4096) return undefined
+  }
+  try {
+    const parsed = JSON.parse(text)
+    return parsed !== null && typeof parsed === 'object' ? parsed : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Expose the start-at-sign-in state to the page: one loopback route guarded by a
+ * per-process token, and the token itself injected into the index document.
+ * @param ctx - the Host plugin context that carries `webServer`.
+ * @param executable - the app path to register.
+ * @param token - the per-process request token.
+ * @param log - the operation log writer.
+ */
+function exposeAutostart(ctx, executable, token, log) {
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: AUTOSTART_PATH,
+    handler: async (req, res) => {
+      const send = (status, body) => {
+        const text = JSON.stringify(body)
+        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+        res.end(text)
+      }
+      if (req.headers[TOKEN_HEADER] !== token) {
+        send(403, { ok: false, reason: 'token' })
+        return
+      }
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        send(200, { ok: true, ...readAutostart(executable) })
+        return
+      }
+      if (req.method !== 'POST') {
+        send(405, { ok: false, reason: 'method' })
+        return
+      }
+      const body = await readJsonBody(req)
+      if (body === undefined || typeof body.enabled !== 'boolean') {
+        send(400, { ok: false, reason: 'body' })
+        return
+      }
+      const applied = setAutostart(body.enabled, executable)
+      log(`autostart ${body.enabled ? 'enabled' : 'disabled'}: ${applied.ok ? 'ok' : applied.reason}`)
+      send(applied.ok ? 200 : 500, { ok: applied.ok, ...(applied.ok ? {} : { reason: applied.reason }), ...readAutostart(executable) })
+    },
+  }), 'auto-update: autostart route')
+
+  ctx.effect(() => ctx.webServer.tapIndex(html => {
+    const script = `<script>window.${PAGE_GLOBAL}=${JSON.stringify({ path: AUTOSTART_PATH, token })}</script>`
+    return html.includes('</head>') ? html.replace('</head>', `${script}</head>`) : `${script}${html}`
+  }), 'auto-update: autostart token')
+}
+
+/**
  * written after this process started.
  * @param updatesDir - `<home>/electron-user-data/next-updates`.
  * @param notBefore - epoch milliseconds; older files belong to earlier runs.
@@ -193,15 +324,29 @@ export function apply(ctx) {
 
   // Log first: a silent return here is undiagnosable from the outside.
   log('host half starting')
+  const appDir = findAppDir()
+  const desktopData = existsSync(join(home, 'electron-user-data'))
+  log(`app dir: ${appDir ?? 'not found'}; desktop data: ${desktopData}; execPath: ${process.execPath}`)
+
+  // Start at sign-in works on any Windows host, packaged app or not, so it is
+  // registered before the installer watcher's own guards.
+  const executable = appDir === undefined ? process.execPath : join(appDir, 'DSH NEXT.exe')
+  const token = randomBytes(16).toString('hex')
+  ctx.inject(['webServer'], (webCtx) => {
+    if (process.platform !== 'win32') {
+      log(`platform ${process.platform}: start at sign-in is Windows-only`)
+      return
+    }
+    exposeAutostart(webCtx, executable, token, log)
+    log('autostart route ready')
+  })
+
   // The wrapper is PowerShell plus Win32_Process, and the folder lock it works
   // around is Windows-only; other platforms keep the shell's own install step.
   if (process.platform !== 'win32') {
     log(`platform ${process.platform}: installer watcher not started`)
     return
   }
-  const appDir = findAppDir()
-  const desktopData = existsSync(join(home, 'electron-user-data'))
-  log(`app dir: ${appDir ?? 'not found'}; desktop data: ${desktopData}; execPath: ${process.execPath}`)
   if (appDir === undefined || !desktopData) {
     log('not the packaged desktop app; installer watcher not started')
     return
