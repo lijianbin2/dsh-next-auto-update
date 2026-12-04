@@ -158,8 +158,8 @@ batch contains:
 
 | Content of the batch | Version |
 | --- | --- |
-| Fixes, copy, guards, logging, performance, refactors | **patch** (1.5.3 → 1.5.4) |
-| Any new user-visible capability, new preference, new platform, changed behaviour users must notice | **minor** (1.5.x → 1.6.0) |
+| Fixes, copy, guards, logging, performance, refactors | **patch** (1.4.2 → 1.4.3) |
+| Any new user-visible capability, new preference, new platform, changed behaviour users must notice | **minor** (1.4.x → 1.5.0) |
 | Requires a newer DSH baseline, changes the install path incompatibly, drops a supported platform, renames a preference key | **major** (1.x → 2.0.0) |
 
 The publish step is: bump `package.json` → move or add the `CHANGELOG.md` entry → push

@@ -7,31 +7,7 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment — no npm publish and no Git tag are involved.
 
-## 1.5.3
-
-- The launcher resolves the data directory **at run time** instead of carrying a path
-  captured when the switch was turned on: it reads the desktop app's recorded choice,
-  then `DSH_DESKTOP_NEXT_HOME`, then `DSH_HOME`, then `~/.dsh`. Moving the data directory
-  no longer leaves the wait watching a stale path.
-## 1.5.2
-
-- The sign-in launcher waits up to five minutes for the data directory recorded by the
-  desktop app before starting anything. With a removable drive absent, DSH NEXT would
-  otherwise ask which data directory to use in a native dialog — shown before any window
-  and impossible to suppress from a plugin — so the launcher simply does not start the
-  app until the directory is back, and gives up quietly when it does not appear.
-- The window-hiding loop only touches processes started from this installation; it used
-  to match any process named `DSH NEXT`, so another build's window could be hidden.
-## 1.5.1
-
-- The sign-in launcher is written to `%LOCALAPPDATA%\dsh-next-auto-update` instead of
-  being run from the plugin directory. A plugin kept on a removable drive left a Run
-  entry pointing at a path that disappears with the drive, which would have broken
-  start at sign-in exactly when it mattered.
-- Already-written entries that point into the plugin directory are rewritten on the
-  next start, and the launcher is regenerated on every enable so a moved installation
-  still resolves.
-## 1.5.0
+## Unreleased (start at sign-in)
 
 - **Start DSH NEXT when I sign in**: a switch in the panel writes or removes one
   per-user value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, with the
@@ -39,16 +15,26 @@ carries at that moment — no npm publish and no Git tag are involved.
   with its own origin (`dsh-app://app/...`), which the desktop shell forwards to the
   Host with the credentials only it can add; the route answers CORS and `OPTIONS` for
   that origin and refuses every other one.
-- **Start silently (tray only)**: with this switch on, the entry runs
-  `scripts/start-silent.vbs`, which launches the app and hides its main window through
-  `user32!ShowWindow` — the desktop app has no silent-start flag of its own — leaving
-  only the tray icon. Off registers the executable directly.
+- **Start silently (tray only)**: the entry runs a launcher generated under
+  `%LOCALAPPDATA%\dsh-next-auto-update`, never from the plugin directory, because a
+  plugin kept on a removable drive would otherwise leave a Run entry pointing at a path
+  that disappears with the drive. The launcher starts the app with no console window and
+  hides its main window through `user32!ShowWindow` — the desktop app has no
+  silent-start flag of its own — leaving only the tray icon. It does nothing when the
+  app already runs, and it only touches processes started from this installation.
+- **Wait for the data directory**: before starting anything the launcher resolves the
+  data directory DSH NEXT currently uses — the desktop app's recorded choice, then
+  `DSH_DESKTOP_NEXT_HOME`, `DSH_HOME`, `~/.dsh` — and waits up to five minutes for it. A
+  missing data directory makes DSH NEXT ask which one to use in a native dialog shown
+  before any window, which no plugin can suppress; if the directory never appears, that
+  launch is skipped quietly.
 - Verified in the running app: both switches render and toggle, the state survives a
-  reload, the Run value becomes `wscript.exe "...\start-silent.vbs"` when silent and
-  the plain executable when not, turning it off removes the value, and the launcher
-  reports `already running` instead of starting a second copy.
-- **Not verified**: the hide itself at a real sign-in, which cannot be simulated
-  without signing out.
+  reload, the Run value appears and disappears, the silent entry uses the generated
+  launcher, the launcher reports `already running` instead of starting a second copy,
+  the wait times out and skips, and a changed data directory is followed.
+- **Not verified**: the hide itself at a real sign-in, which cannot be simulated without
+  signing out.
+
 ## 1.4.2
 
 - The installer watcher stays off non-Windows hosts instead of trying to start a
