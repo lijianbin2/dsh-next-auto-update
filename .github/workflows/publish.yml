@@ -54,7 +54,7 @@ jobs:
       - name: Publish
         run: |
           set -eu
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
             echo "dry run: building the tarball without uploading"
             npm publish --dry-run --access public
           else
