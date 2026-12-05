@@ -55,8 +55,10 @@ jobs:
         run: |
           set -eu
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            # npm publish --dry-run still refuses a version that is already on the registry,
+            # so a manual run checks the tarball instead of attempting an upload.
             echo "dry run: building the tarball without uploading"
-            npm publish --dry-run --access public
+            npm pack --dry-run
           else
             npm publish --provenance --access public
           fi
