@@ -173,8 +173,10 @@ batch contains:
 | Requires a newer DSH baseline, changes the install path incompatibly, drops a supported platform, renames a preference key | **major** (1.x → 2.0.0) |
 
 The publish step is: bump `package.json` → move or add the `CHANGELOG.md` entry → push
-`main` → update the market entry if anything it states has changed. The market index
-reads this repository's commits, so the published version is what `main` carries at that
+`main` → `npm publish` → update the market entry if anything it states has changed.
+Publishing to npm is what makes a storefront show the version, the download figure and
+the install shortcut; a release without it leaves the card without those numbers. Git
+tags are not involved.
 moment — no npm publish and no Git tag are involved.
 
 Installing an update is a reinstall: this plugin deliberately does not update itself, so
