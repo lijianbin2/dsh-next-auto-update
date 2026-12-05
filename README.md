@@ -177,7 +177,6 @@ The publish step is: bump `package.json` → move or add the `CHANGELOG.md` entr
 Publishing to npm is what makes a storefront show the version, the download figure and
 the install shortcut; a release without it leaves the card without those numbers. Git
 tags are not involved.
-moment — no npm publish and no Git tag are involved.
 
 Installing an update is a reinstall: this plugin deliberately does not update itself, so
 a new version arrives through `dsh plugin add lijianbin2/dsh-next-auto-update`.
