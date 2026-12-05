@@ -1,18 +1,25 @@
-# Changelog
+﻿# Changelog
 
 Versions follow semantic versioning and are cut **only when the plugin is published to
-the market, on an explicit instruction to publish** — not on every commit and not after
+the market, on an explicit instruction to publish** 鈥?not on every commit and not after
 each fix. Between releases, work lands on `main` under the version already in
 `package.json`, and one bump covers everything since the last release. The market index
 reads this repository's commits, so the published version is simply what `main`
-carries at that moment — no npm publish and no Git tag are involved.
+carries at that moment 鈥?no npm publish and no Git tag are involved.
+
+## 1.5.1
+
+Verifies publishing through GitHub Actions trusted publishing: the package now goes out
+from the repository workflow with no token and no one-time password. The install
+instructions use the npm package name, and the release script cuts a version and waits
+for that workflow.
 
 ## 1.5.0
 
 Published to npm as `dsh-next-auto-update@1.5.0`, so a storefront can show its version and
 download figure and install it without a build.
 
-- **Start DSH NEXT when I sign in**: a switch in the panel installs one entry — a
+- **Start DSH NEXT when I sign in**: a switch in the panel installs one entry 鈥?a
   launcher in the Startup folder (`%APPDATA%\Microsoft\Windows\Start
   Menu\Programs\Startup\dsh-next-autostart.vbs`). It no longer writes a `Run` value; a
   value left by an earlier build is removed on every start, so the two never coexist.
@@ -26,8 +33,8 @@ download figure and install it without a build.
   runs, and it only touches processes started from this installation. Turning the switch
   off starts the app with its window instead.
 - **Wait for the data directory**: before starting anything the launcher resolves the
-  data directory DSH NEXT currently uses — the app's recorded choice, then
-  `DSH_DESKTOP_NEXT_HOME`, `DSH_HOME`, `~/.dsh` — and waits up to five minutes for it,
+  data directory DSH NEXT currently uses 鈥?the app's recorded choice, then
+  `DSH_DESKTOP_NEXT_HOME`, `DSH_HOME`, `~/.dsh` 鈥?and waits up to five minutes for it,
   checking once a second. A missing data directory makes DSH NEXT ask which one to use in
   a native dialog shown before any window, which no plugin can suppress; if the directory
   never appears, that launch is skipped quietly.
