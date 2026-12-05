@@ -92,17 +92,26 @@ git push origin main
 git push origin $tag
 
 Step 'waiting for the publish workflow'
+# The release reaches for the repository token git already stores, so the script needs no
+# gh binary and no new credential.
+$credential = "protocol=https`nhost=github.com`n`n" | git credential fill 2>$null
+$token = ($credential | Select-String '^password=').Line -replace 'password=', ''
+$token = $token.Trim()
+$slug = $pkg.repository.url -replace '^git\+https://github.com/', '' -replace '\.git$', ''
+$headers = @{ Authorization = "Bearer $token"; Accept = 'application/vnd.github+json'; 'User-Agent' = 'release-script' }
 $run = $null
-for ($i = 0; $i -lt 40; $i++) {
+for ($i = 0; $i -lt 60; $i++) {
   Start-Sleep -Seconds 6
-  $run = gh run list --workflow publish.yml --limit 1 --json databaseId,status,conclusion,headBranch --jq '.[0]' 2>$null | ConvertFrom-Json
-  if ($run -and $run.status -eq 'completed') { break }
+  $runs = Invoke-RestMethod -Uri "https://api.github.com/repos/$slug/actions/runs?per_page=1" -Headers $headers -TimeoutSec 25
+  $run = $runs.workflow_runs[0]
+  Write-Host ("  {0} s: {1}" -f ($i * 6), $run.status)
+  if ($run.status -eq 'completed') { break }
 }
 if (-not $run) { Write-Host 'could not read the workflow run; check the Actions tab' -ForegroundColor Yellow; return }
 if ($run.conclusion -eq 'success') {
   Write-Host "published $($pkg.name)@$next" -ForegroundColor Green
   Write-Host "https://www.npmjs.com/package/$($pkg.name)/v/$next"
 } else {
-  Write-Host "workflow finished as $($run.conclusion); see the Actions tab" -ForegroundColor Red
+  Write-Host "workflow finished as $($run.conclusion); $($run.html_url)" -ForegroundColor Red
   exit 1
 }
