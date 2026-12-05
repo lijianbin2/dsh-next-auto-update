@@ -284,51 +284,36 @@ async function readJsonBody(req) {
  * @param executable - the app path to register.
  * @param log - the operation log writer.
  */
-function exposeAutostart(ctx, executable, log) {
+function exposeAutostart(ctx, connection, executable, log) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: AUTOSTART_PATH,
     handler: async (req, res) => {
-      // The desktop page lives on dsh-app://app, so its calls reach this loopback
-      // route cross-origin; without these headers Chromium rejects the fetch before
-      // the handler ever runs. Only the shell's own origin is echoed back.
-      const origin = typeof req.headers.origin === 'string' ? req.headers.origin : ''
-      const allowed = origin === 'dsh-app://app' || origin === 'null' ? origin : null
-      // A served web page calls this route same-origin; any other origin is refused
-      // outright rather than merely hidden from the browser by CORS.
-      const host = typeof req.headers.host === 'string' ? req.headers.host : ''
-      if (origin !== '' && allowed === null && origin !== `http://${host}` && origin !== `https://${host}`) {
-        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-        res.end(JSON.stringify({ ok: false, reason: 'origin' }))
-        return
-      }
-      // A browser always sends Origin on a cross-origin request; a state change with no
-      // Origin at all comes from a script or a form post, which this route does not serve.
-      if (origin === '' && req.method !== 'GET' && req.method !== 'HEAD') {
-        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-        res.end(JSON.stringify({ ok: false, reason: 'origin-required' }))
-        return
-      }
-      const send = (status, body, extra = {}) => {
-        const text = JSON.stringify(body)
+      const send = (status, body) => {
         res.writeHead(status, {
           'content-type': 'application/json; charset=utf-8',
           'cache-control': 'no-store',
-          ...(allowed === null ? {} : { 'access-control-allow-origin': allowed }),
-          ...extra,
         })
-        res.end(text)
+        res.end(JSON.stringify(body))
       }
-      if (req.method === 'OPTIONS') {
-        send(204, {}, {
-          ...(allowed === null ? {} : { 'access-control-allow-origin': allowed }),
-          'access-control-allow-methods': 'GET, POST, OPTIONS',
-          'access-control-allow-headers': 'content-type',
-          'access-control-max-age': '600',
-        })
+      // Admission is the Host's own decision, not an Origin allowlist: a null origin is
+      // what a sandboxed iframe sends, so trusting it would let any page toggle the
+      // switch. Connection answers for the whole route; when a composition does not
+      // mount it, the header only the desktop shell adds is the remaining proof, and a
+      // browser cannot set it on a cross-origin request without a preflight this route
+      // refuses.
+      const shellHeader = typeof req.headers['x-dsh-desktop-renderer'] === 'string'
+      const rejection = connection === undefined ? undefined : connection.requestRejection({ headers: req.headers })
+      if (rejection !== undefined) {
+        log(`autostart ${req.method} rejected by Connection: ${rejection}`)
+        send(rejection, { ok: false, reason: `admission-${rejection}` })
         return
       }
-
+      if (connection === undefined && !shellHeader) {
+        log(`autostart ${req.method} refused: no Connection service and no shell header`)
+        send(403, { ok: false, reason: 'not-admitted' })
+        return
+      }
       if (req.method === 'GET' || req.method === 'HEAD') {
         send(200, { ok: true, ...readAutostart(executable) })
         return
@@ -498,12 +483,16 @@ export function apply(ctx) {
   // registered before the installer watcher's own guards.
   const executable = appDir === undefined ? process.execPath : join(appDir, 'DSH NEXT.exe')
 
+  // Connection is the Host's admission service; it is optional so a composition without
+  // it still loads, and the route then falls back to the desktop shell header.
+  const hostConnection = typeof ctx.get === 'function' ? ctx.get('connection') : undefined
+  log('connection service: ' + (hostConnection === undefined ? 'absent' : 'present'))
   ctx.inject(['webServer'], (webCtx) => {
     if (process.platform !== 'win32') {
       log(`platform ${process.platform}: start at sign-in is Windows-only`)
       return
     }
-    exposeAutostart(webCtx, executable, log)
+    exposeAutostart(webCtx, hostConnection, executable, log)
     // One entry lives in the Startup folder. A Run value an earlier build wrote is
     // removed, and a Startup copy that disappeared is restored from the switch record.
     const state = readAutostart(executable)
