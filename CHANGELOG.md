@@ -9,6 +9,9 @@ carries at that moment — no npm publish and no Git tag are involved.
 
 ## 1.5.0
 
+Published to npm as `dsh-next-auto-update@1.5.0`, so a storefront can show its version and
+download figure and install it without a build.
+
 - **Start DSH NEXT when I sign in**: a switch in the panel installs one entry — a
   launcher in the Startup folder (`%APPDATA%\Microsoft\Windows\Start
   Menu\Programs\Startup\dsh-next-autostart.vbs`). It no longer writes a `Run` value; a

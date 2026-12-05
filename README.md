@@ -128,7 +128,7 @@ unavailable.
 From the Plugins page or the CLI:
 
 ```sh
-dsh plugin add lijianbin2/dsh-next-auto-update
+dsh plugin add dsh-next-auto-update
 ```
 
 Or **Plugins → Add plugin → local directory** and point it at a checkout of this
@@ -179,4 +179,4 @@ the install shortcut; a release without it leaves the card without those numbers
 tags are not involved.
 
 Installing an update is a reinstall: this plugin deliberately does not update itself, so
-a new version arrives through `dsh plugin add lijianbin2/dsh-next-auto-update`.
+a new version arrives through `dsh plugin add dsh-next-auto-update`.
