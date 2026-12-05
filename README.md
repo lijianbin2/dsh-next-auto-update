@@ -172,11 +172,28 @@ batch contains:
 | Any new user-visible capability, new preference, new platform, changed behaviour users must notice | **minor** (1.5.x → 1.6.0) |
 | Requires a newer DSH baseline, changes the install path incompatibly, drops a supported platform, renames a preference key | **major** (1.x → 2.0.0) |
 
-The publish step is: bump `package.json` → move or add the `CHANGELOG.md` entry → push
-`main` → `npm publish` → update the market entry if anything it states has changed.
-Publishing to npm is what makes a storefront show the version, the download figure and
-the install shortcut; a release without it leaves the card without those numbers. Git
-tags are not involved.
+The publish step is one command: `./scripts/release.ps1 -Bump patch|minor|major [-Notes ...]`
+bumps `package.json`, folds the `CHANGELOG.md` section, commits, tags `vX.Y.Z`, pushes,
+and waits for the workflow that actually publishes. The market entry is updated in the
+same instruction if anything it states has changed.
+
+### How publishing authenticates
+
+`npm publish` needs a token or a one-time password, and a write token expires within
+ninety days at best. This repository therefore publishes through
+`.github/workflows/publish.yml` with **npm trusted publishing**: npm trusts
+`lijianbin2/dsh-next-auto-update` + `publish.yml` over OIDC, so a tag push publishes with
+no token, no one-time password and nothing to rotate. Each release also carries a signed
+provenance statement, which a local publish cannot produce.
+
+No token is kept on any machine, and `~/.npmrc` holds no credential.
+
+A package must exist on npm before a trusted publisher can be attached to it, so the
+**first** release of a new package needs one verification: either a throwaway token that
+is deleted immediately after that publish, or a single security-key confirmation during
+it. The trusted publisher is then attached with `npm trust github <package> --file
+publish.yml --repo lijianbin2/<repository> --allow-publish`, and every later release of
+that package is tokenless like this one.
 
 Installing an update is a reinstall: this plugin deliberately does not update itself, so
 a new version arrives through `dsh plugin add dsh-next-auto-update`.
