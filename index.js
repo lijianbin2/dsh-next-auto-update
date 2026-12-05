@@ -284,7 +284,7 @@ async function readJsonBody(req) {
  * @param executable - the app path to register.
  * @param log - the operation log writer.
  */
-function exposeAutostart(ctx, connection, executable, log) {
+function exposeAutostart(ctx, getConnection, executable, log) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: AUTOSTART_PATH,
@@ -302,6 +302,7 @@ function exposeAutostart(ctx, connection, executable, log) {
       // mount it, the header only the desktop shell adds is the remaining proof, and a
       // browser cannot set it on a cross-origin request without a preflight this route
       // refuses.
+      const connection = getConnection()
       const shellHeader = typeof req.headers['x-dsh-desktop-renderer'] === 'string'
       const rejection = connection === undefined ? undefined : connection.requestRejection({ headers: req.headers })
       if (rejection !== undefined) {
@@ -483,16 +484,20 @@ export function apply(ctx) {
   // registered before the installer watcher's own guards.
   const executable = appDir === undefined ? process.execPath : join(appDir, 'DSH NEXT.exe')
 
-  // Connection is the Host's admission service; it is optional so a composition without
-  // it still loads, and the route then falls back to the desktop shell header.
-  const hostConnection = typeof ctx.get === 'function' ? ctx.get('connection') : undefined
-  log('connection service: ' + (hostConnection === undefined ? 'absent' : 'present'))
+  // Connection is the Host's admission service. It is resolved through inject, which fires
+  // when the service is mounted; ctx.get alone does not see it in every composition. The
+  // route falls back to the desktop shell header while this is still undefined.
+  let hostConnection
+  ctx.inject(['connection'], (connectionCtx) => {
+    hostConnection = connectionCtx.connection
+    log('connection service: present')
+  })
   ctx.inject(['webServer'], (webCtx) => {
     if (process.platform !== 'win32') {
       log(`platform ${process.platform}: start at sign-in is Windows-only`)
       return
     }
-    exposeAutostart(webCtx, hostConnection, executable, log)
+    exposeAutostart(webCtx, () => hostConnection, executable, log)
     // One entry lives in the Startup folder. A Run value an earlier build wrote is
     // removed, and a Startup copy that disappeared is restored from the switch record.
     const state = readAutostart(executable)
