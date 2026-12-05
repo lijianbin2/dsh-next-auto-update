@@ -1,0 +1,108 @@
+#!/usr/bin/env pwsh
+<#
+.SYNOPSIS
+Cut a release and let GitHub Actions publish it to npm.
+
+.DESCRIPTION
+Bumps the version, folds the changelog section, commits, tags, and pushes. The tag
+triggers .github/workflows/publish.yml, which publishes through npm trusted publishing:
+no token, no one-time password, nothing to rotate. The script then waits for that run and
+prints its result.
+
+.PARAMETER Bump
+Which digit to raise: patch, minor, or major.
+
+.PARAMETER Notes
+Release notes for the new version. When the changelog still has an "## Unreleased"
+section that section is renamed instead, and this text is ignored.
+
+.PARAMETER DryRun
+Print every step and change nothing.
+
+.EXAMPLE
+./scripts/release.ps1 -Bump patch
+
+.EXAMPLE
+./scripts/release.ps1 -Bump minor -Notes "Start at sign-in now minimizes to the taskbar."
+#>
+[CmdletBinding()]
+param(
+  [ValidateSet('patch', 'minor', 'major')]
+  [string] $Bump = 'patch',
+  [string] $Notes = '',
+  [switch] $DryRun
+)
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path -Parent $PSScriptRoot
+Set-Location $repo
+
+function Step([string] $message) {
+  Write-Host "== $message" -ForegroundColor Cyan
+}
+
+if (-not (Test-Path (Join-Path $repo 'package.json'))) { throw "package.json not found in $repo" }
+if (-not (Test-Path (Join-Path $repo '.github/workflows/publish.yml'))) { throw 'publish workflow missing' }
+
+$dirty = (git status --porcelain)
+if ($dirty) { throw "working tree is not clean:`n$dirty" }
+
+$pkg = Get-Content -Raw (Join-Path $repo 'package.json') | ConvertFrom-Json
+$current = [version]$pkg.version
+$next = switch ($Bump) {
+  'major' { "$($current.Major + 1).0.0" }
+  'minor' { "$($current.Major).$($current.Minor + 1).0" }
+  default { "$($current.Major).$($current.Minor).$($current.Build + 1)" }
+}
+$tag = "v$next"
+
+Step "release $($pkg.name) $($pkg.version) -> $next"
+if ($DryRun) { Write-Host "would tag $tag and push; nothing changed" -ForegroundColor Yellow; return }
+
+$pkgJsonPath = Join-Path $repo 'package.json'
+$raw = Get-Content -Raw $pkgJsonPath
+$raw = $raw -replace '("version"\s*:\s*")[^"]+(")', ('${1}' + $next + '${2}')
+Set-Content -Path $pkgJsonPath -Value $raw -NoNewline -Encoding utf8
+
+$changePath = Join-Path $repo 'CHANGELOG.md'
+$change = Get-Content -Raw $changePath
+if ($change -match '(?m)^## Unreleased\s*$') {
+  $change = $change -replace '(?m)^## Unreleased\s*$', "## $next"
+  Step "changelog: renamed the Unreleased section to $next"
+} elseif ($Notes.Trim().Length -gt 0) {
+  $anchor = [regex]::Match($change, '(?m)^## \d')
+  if (-not $anchor.Success) { throw 'no version section found in CHANGELOG.md' }
+  $insert = "## $next`r`n`r`n$($Notes.Trim())`r`n`r`n"
+  $change = $change.Insert($anchor.Index, $insert)
+  Step "changelog: added a $next section"
+} else {
+  throw 'nothing to note: give -Notes or leave an "## Unreleased" section in CHANGELOG.md'
+}
+Set-Content -Path $changePath -Value $change -NoNewline -Encoding utf8
+
+Step 'committing'
+git add package.json CHANGELOG.md
+git commit -m "Release $next" -m $Notes | Out-Null
+
+Step "tagging $tag"
+git tag -a $tag -m "Release $next"
+
+Step 'pushing main and the tag'
+git push origin main
+git push origin $tag
+
+Step 'waiting for the publish workflow'
+$run = $null
+for ($i = 0; $i -lt 40; $i++) {
+  Start-Sleep -Seconds 6
+  $run = gh run list --workflow publish.yml --limit 1 --json databaseId,status,conclusion,headBranch --jq '.[0]' 2>$null | ConvertFrom-Json
+  if ($run -and $run.status -eq 'completed') { break }
+}
+if (-not $run) { Write-Host 'could not read the workflow run; check the Actions tab' -ForegroundColor Yellow; return }
+if ($run.conclusion -eq 'success') {
+  Write-Host "published $($pkg.name)@$next" -ForegroundColor Green
+  Write-Host "https://www.npmjs.com/package/$($pkg.name)/v/$next"
+} else {
+  Write-Host "workflow finished as $($run.conclusion); see the Actions tab" -ForegroundColor Red
+  exit 1
+}
