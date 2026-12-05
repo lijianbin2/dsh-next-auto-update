@@ -28,9 +28,12 @@ carries at that moment — no npm publish and no Git tag are involved.
   checking once a second. A missing data directory makes DSH NEXT ask which one to use in
   a native dialog shown before any window, which no plugin can suppress; if the directory
   never appears, that launch is skipped quietly.
-- **Route access**: the switch is served by one loopback route that answers only the
-  app's own origin. A state change with no `Origin` at all is refused, so a form post
-  from another page cannot toggle it; the read stays available to the desktop page.
+- **Route access**: the route is admitted by the Host's own Connection checks
+  (`ctx.connection.requestRejection`), not by an Origin allowlist. An earlier build
+  trusted `Origin: null`, which is exactly what a sandboxed iframe sends, so another page
+  could have toggled the switch; that allowance is gone. Where a composition mounts no
+  Connection service, the route accepts only the header the desktop shell adds, which a
+  cross-origin page cannot set without a preflight the route refuses.
 - Verified in the running app: the switches render and toggle and their state survives a
   reload; enabling writes the Startup-folder launcher with `-Minimize 1`, disabling
   removes it, and the `Run` value stays absent; the launcher parses under `cscript`,
