@@ -1,0 +1,62 @@
+name: Publish to npm
+
+# Publishing runs from GitHub Actions so npm can trust this repository through OIDC
+# instead of a token: no secret to store, nothing to expire, and no 2FA prompt. A tag
+# push publishes; a manual run defaults to a dry run, which builds the tarball without
+# uploading so the workflow can be checked safely.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and verify without uploading
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Report toolchain
+        run: |
+          node --version
+          npm --version
+
+      - name: Check the tag against the package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -eu
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(node -p "require('./package.json').version")"
+          echo "tag=$tag package=$pkg"
+          if [ "$tag" != "$pkg" ]; then
+            echo "::error::tag $tag does not match package.json version $pkg"
+            exit 1
+          fi
+
+      - name: Publish
+        run: |
+          set -eu
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "dry run: building the tarball without uploading"
+            npm publish --dry-run --access public
+          else
+            npm publish --provenance --access public
+          fi
