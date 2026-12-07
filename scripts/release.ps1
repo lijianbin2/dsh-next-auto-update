@@ -62,7 +62,7 @@ if ($DryRun) { Write-Host "would tag $tag and push; nothing changed" -Foreground
 $pkgJsonPath = Join-Path $repo 'package.json'
 $raw = Get-Content -Raw $pkgJsonPath
 $raw = $raw -replace '("version"\s*:\s*")[^"]+(")', ('${1}' + $next + '${2}')
-Set-Content -Path $pkgJsonPath -Value $raw -NoNewline -Encoding utf8
+[System.IO.File]::WriteAllText($pkgJsonPath, $raw, (New-Object System.Text.UTF8Encoding($false)))
 
 $changePath = Join-Path $repo 'CHANGELOG.md'
 $change = Get-Content -Raw $changePath
@@ -78,7 +78,20 @@ if ($change -match '(?m)^## Unreleased\s*$') {
 } else {
   throw 'nothing to note: give -Notes or leave an "## Unreleased" section in CHANGELOG.md'
 }
-Set-Content -Path $changePath -Value $change -NoNewline -Encoding utf8
+[System.IO.File]::WriteAllText($changePath, $change, (New-Object System.Text.UTF8Encoding($false)))
+
+# Windows PowerShell writes a UTF-8 BOM with `-Encoding utf8`, and the desktop app parses
+# these files as strict JSON, so a BOM makes it skip the plugin entirely. Prove the bytes
+# before anything is committed.
+foreach ($written in @($pkgJsonPath, $changePath)) {
+  $bytes = [System.IO.File]::ReadAllBytes($written)
+  if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+    throw "$written was written with a byte order mark"
+  }
+}
+Step 'verifying package.json parses'
+$parsed = Get-Content -Raw $pkgJsonPath | ConvertFrom-Json
+if ($parsed.version -ne $next) { throw "package.json says $($parsed.version), expected $next" }
 
 Step 'committing'
 git add package.json CHANGELOG.md

@@ -1,4 +1,4 @@
-﻿# Changelog
+# Changelog
 
 Versions follow semantic versioning and are cut **only when the plugin is published to
 the market, on an explicit instruction to publish** 鈥?not on every commit and not after
