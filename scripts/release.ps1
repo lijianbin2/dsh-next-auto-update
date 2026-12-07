@@ -19,8 +19,14 @@ section that section is renamed instead, and this text is ignored.
 .PARAMETER DryRun
 Print every step and change nothing.
 
+# The script behaves the same on Windows PowerShell 5.1 and on PowerShell 7: it never uses
+# `Set-Content -Encoding utf8`, whose meaning changed between the two.
+
 .EXAMPLE
 ./scripts/release.ps1 -Bump patch
+
+# The script behaves the same on Windows PowerShell 5.1 and on PowerShell 7: it never uses
+# `Set-Content -Encoding utf8`, whose meaning changed between the two.
 
 .EXAMPLE
 ./scripts/release.ps1 -Bump minor -Notes "Start at sign-in now minimizes to the taskbar."
