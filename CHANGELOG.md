@@ -13,10 +13,12 @@ carries at that moment 閳?no npm publish and no Git tag are involved.
   trusting the settled snapshot its background poll left behind. The old "current"
   result could be hours old, so a release published after that poll stayed invisible
   in this panel until the user opened Settings and checked there.
-- **Route access on newer DSH builds**: the start-at-sign-in route accepts Connection
-  admission through `admit()` as well as the older `requestRejection()`, and refuses
-  (rather than failing) when a Connection service exposes neither. The current build
-  was answering these calls with a server error.
+- **Route access on newer DSH builds**: the start-at-sign-in route is registered with
+  `auth: 'required'` and uses the Peer the WebServer already admitted, instead of
+  repeating admission through this plugin injected context, where reaching the nested
+  authentication service throws. Older builds that pass no Peer fall back to the
+  Connection entry points they provide and to the desktop shell header. Failures now
+  show their reason text instead of "[object Object]".
 
 ## 1.5.2
 

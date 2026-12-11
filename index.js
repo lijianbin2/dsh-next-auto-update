@@ -288,7 +288,8 @@ function exposeAutostart(ctx, getConnection, executable, log) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: AUTOSTART_PATH,
-    handler: async (req, res) => {
+    auth: 'required',
+    handler: async (req, res, peer) => {
       const send = (status, body) => {
         res.writeHead(status, {
           'content-type': 'application/json; charset=utf-8',
@@ -298,40 +299,36 @@ function exposeAutostart(ctx, getConnection, executable, log) {
       }
       // Admission is the Host's own decision, not an Origin allowlist: a null origin is
       // what a sandboxed iframe sends, so trusting it would let any page toggle the
-      // switch. Connection answers for the whole route; when a composition does not
-      // mount it, the header only the desktop shell adds is the remaining proof, and a
-      // browser cannot set it on a cross-origin request without a preflight this route
-      // refuses.
+      // switch. Current WebServers admit a required route before dispatch and pass
+      // the selected Peer in, so prefer that proof and do not repeat admission here:
+      // calling `admit()` through this plugin's injected context reaches the nested
+      // authentication service without an inject declaration and throws. Older
+      // WebServers pass no Peer; there the older Connection entry points answer, and
+      // the header only the desktop shell adds remains the last proof, because a
+      // browser cannot set it on a cross-origin request without a preflight this
+      // route refuses.
       const connection = getConnection()
       const shellHeader = typeof req.headers['x-dsh-desktop-renderer'] === 'string'
-      // Connection's admission entry point differs between DSH builds: `admit` in
-      // current ones, `requestRejection` in earlier ones. Accept either shape, and
-      // treat a service with neither as no admission at all rather than trusting it.
       let rejection
-      let admitted = false
-      try {
-        if (connection !== undefined && typeof connection.admit === 'function') {
-          const admission = connection.admit({ headers: req.headers })
-          if (admission !== null && typeof admission === 'object' && admission.rejection !== undefined) {
-            rejection = admission.rejection
-          } else {
-            admitted = true
+      let admitted = peer !== undefined && peer !== null
+      if (!admitted && connection !== undefined) {
+        try {
+          if (typeof connection.admit === 'function') {
+            const admission = connection.admit({ headers: req.headers })
+            if (admission !== null && typeof admission === 'object' && admission.rejection !== undefined) {
+              rejection = admission.rejection
+            } else {
+              admitted = true
+            }
+          } else if (typeof connection.requestRejection === 'function') {
+            rejection = connection.requestRejection({ headers: req.headers })
+            admitted = rejection === undefined
           }
-        } else if (connection !== undefined && typeof connection.requestRejection === 'function') {
-          rejection = connection.requestRejection({ headers: req.headers })
-          admitted = rejection === undefined
-        } else if (connection !== undefined && typeof connection.authentication?.authenticate === 'function') {
-          const admission = connection.authentication.authenticate({ headers: req.headers })
-          if (admission !== null && typeof admission === 'object' && admission.rejection !== undefined) {
-            rejection = admission.rejection
-          } else {
-            admitted = true
-          }
+        } catch (error) {
+          // A failed admission probe is not an admission: fall through to the shell
+          // header check below instead of failing the request outright.
+          log(`autostart ${req.method} admission probe failed: ${error instanceof Error ? error.message : String(error)}`)
         }
-      } catch (error) {
-        log(`autostart ${req.method} admission failed: ${error instanceof Error ? error.message : String(error)}`)
-        send(503, { ok: false, reason: 'admission-unavailable' })
-        return
       }
       if (rejection !== undefined) {
         log(`autostart ${req.method} rejected by Connection: ${rejection}`)

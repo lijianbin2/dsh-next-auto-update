@@ -207,7 +207,10 @@ window.__ModuleLoader__.load({
     function failureText(error) {
       if (error === undefined || error === null) return 'unknown'
       if (typeof error === 'string') return error
+      if (typeof error.reason === 'string' && error.reason !== '') return error.reason
+      if (error.reason !== undefined && error.reason !== error) return failureText(error.reason)
       if (typeof error.message === 'string' && error.message !== '') return error.message
+      if (typeof error.code === 'string' && error.code !== '') return error.code
       return String(error)
     }
 
