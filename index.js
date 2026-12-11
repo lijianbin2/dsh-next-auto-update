@@ -304,14 +304,42 @@ function exposeAutostart(ctx, getConnection, executable, log) {
       // refuses.
       const connection = getConnection()
       const shellHeader = typeof req.headers['x-dsh-desktop-renderer'] === 'string'
-      const rejection = connection === undefined ? undefined : connection.requestRejection({ headers: req.headers })
+      // Connection's admission entry point differs between DSH builds: `admit` in
+      // current ones, `requestRejection` in earlier ones. Accept either shape, and
+      // treat a service with neither as no admission at all rather than trusting it.
+      let rejection
+      let admitted = false
+      try {
+        if (connection !== undefined && typeof connection.admit === 'function') {
+          const admission = connection.admit({ headers: req.headers })
+          if (admission !== null && typeof admission === 'object' && admission.rejection !== undefined) {
+            rejection = admission.rejection
+          } else {
+            admitted = true
+          }
+        } else if (connection !== undefined && typeof connection.requestRejection === 'function') {
+          rejection = connection.requestRejection({ headers: req.headers })
+          admitted = rejection === undefined
+        } else if (connection !== undefined && typeof connection.authentication?.authenticate === 'function') {
+          const admission = connection.authentication.authenticate({ headers: req.headers })
+          if (admission !== null && typeof admission === 'object' && admission.rejection !== undefined) {
+            rejection = admission.rejection
+          } else {
+            admitted = true
+          }
+        }
+      } catch (error) {
+        log(`autostart ${req.method} admission failed: ${error instanceof Error ? error.message : String(error)}`)
+        send(503, { ok: false, reason: 'admission-unavailable' })
+        return
+      }
       if (rejection !== undefined) {
         log(`autostart ${req.method} rejected by Connection: ${rejection}`)
         send(rejection, { ok: false, reason: `admission-${rejection}` })
         return
       }
-      if (connection === undefined && !shellHeader) {
-        log(`autostart ${req.method} refused: no Connection service and no shell header`)
+      if (!admitted && !shellHeader) {
+        log(`autostart ${req.method} refused: not admitted by Connection and no shell header`)
         send(403, { ok: false, reason: 'not-admitted' })
         return
       }

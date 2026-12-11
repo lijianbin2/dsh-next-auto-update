@@ -629,22 +629,63 @@ window.__ModuleLoader__.load({
         settlePendingInstall(installed)
 
         let snapshot = initial === undefined ? undefined : initial.updates
-        if (snapshot === undefined || snapshot.phase === 'idle' || snapshot.phase === 'error') {
+        // A settled snapshot is an older answer, not this run's: the shell background-
+        // polls 30 s after startup and then every six hours, and the phase it leaves
+        // behind ("current") used to be trusted as-is, so neither a launch run nor
+        // Check now ever asked again. Only Settings, which always re-checks, found a
+        // release that appeared after that poll. Ask afresh unless a download or an
+        // install is already in flight; asking while the shell is checking is safe
+        // because it joins the operation already running instead of starting another.
+        const inFlight = snapshot !== undefined && [
+          'downloading', 'preparing', 'ready', 'installing',
+        ].includes(snapshot.phase)
+        if (!inFlight) {
           patchApp({ phase: 'checking' })
-          try {
+          const showSnapshot = (candidate) => {
+            if (candidate === undefined) return
+            patchApp({ phase: candidate.phase, version: candidate.version || null })
+          }
+          const issueCheck = async () => {
             await bridge.command({ type: 'check-updates' })
+          }
+          try {
+            await issueCheck()
           } catch (error) {
             patchApp({ phase: 'error', error: failureText(error) })
+            return
+          }
+          // The shell flips to "checking" asynchronously, and a command it drops
+          // while busy leaves the previous phase untouched instead of failing. Wait
+          // to see the flip; if it never comes, ask once more before giving up.
+          snapshot = await waitForUpdatePhase(
+            bridge,
+            candidate => candidate.phase === 'checking',
+            10 * 1000,
+            showSnapshot,
+          )
+          if (snapshot === undefined || snapshot.phase !== 'checking') {
+            try {
+              await issueCheck()
+            } catch (error) {
+              patchApp({ phase: 'error', error: failureText(error) })
+              return
+            }
+            snapshot = await waitForUpdatePhase(
+              bridge,
+              candidate => candidate.phase === 'checking',
+              10 * 1000,
+              showSnapshot,
+            )
+          }
+          if (snapshot === undefined || snapshot.phase !== 'checking') {
+            patchApp({ phase: 'error', error: t('timeoutLabel') })
             return
           }
           snapshot = await waitForUpdatePhase(
             bridge,
             candidate => candidate.phase !== 'checking' && candidate.phase !== 'idle',
             60 * 1000,
-            candidate => {
-              if (candidate === undefined) return
-              patchApp({ phase: candidate.phase, version: candidate.version || null })
-            },
+            showSnapshot,
           )
         }
         if (snapshot === undefined) {
