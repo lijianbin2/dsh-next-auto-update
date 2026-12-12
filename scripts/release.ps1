@@ -47,10 +47,19 @@ function Step([string] $message) {
   Write-Host "== $message" -ForegroundColor Cyan
 }
 
+# Native commands do not stop this script on failure, so every git step goes through here:
+# a refused commit or push must end the release loudly instead of being reported as success.
+function Invoke-Git {
+  param([Parameter(Mandatory = $true)][string[]] $GitArgs)
+  & git @GitArgs
+  if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') failed with exit code $LASTEXITCODE" }
+}
+
 if (-not (Test-Path (Join-Path $repo 'package.json'))) { throw "package.json not found in $repo" }
 if (-not (Test-Path (Join-Path $repo '.github/workflows/publish.yml'))) { throw 'publish workflow missing' }
 
 $dirty = (git status --porcelain)
+if ($LASTEXITCODE -ne 0) { throw "git status failed with exit code $LASTEXITCODE (is this directory a trusted safe.directory for this user?)" }
 if ($dirty) { throw "working tree is not clean:`n$dirty" }
 
 $pkg = Get-Content -Raw (Join-Path $repo 'package.json') | ConvertFrom-Json
@@ -100,15 +109,15 @@ $parsed = Get-Content -Raw $pkgJsonPath | ConvertFrom-Json
 if ($parsed.version -ne $next) { throw "package.json says $($parsed.version), expected $next" }
 
 Step 'committing'
-git add package.json CHANGELOG.md
-git commit -m "Release $next" -m $Notes | Out-Null
+Invoke-Git @('add', 'package.json', 'CHANGELOG.md')
+Invoke-Git @('commit', '-m', "Release $next", '-m', $Notes)
 
 Step "tagging $tag"
-git tag -a $tag -m "Release $next"
+Invoke-Git @('tag', '-a', $tag, '-m', "Release $next")
 
 Step 'pushing main and the tag'
-git push origin main
-git push origin $tag
+Invoke-Git @('push', 'origin', 'main')
+Invoke-Git @('push', 'origin', $tag)
 
 Step 'waiting for the publish workflow'
 # The release reaches for the repository token git already stores, so the script needs no
@@ -118,15 +127,22 @@ $token = ($credential | Select-String '^password=').Line -replace 'password=', '
 $token = $token.Trim()
 $slug = $pkg.repository.url -replace '^git\+https://github.com/', '' -replace '\.git$', ''
 $headers = @{ Authorization = "Bearer $token"; Accept = 'application/vnd.github+json'; 'User-Agent' = 'release-script' }
+if ([string]::IsNullOrWhiteSpace($token)) { throw 'git credential fill returned no GitHub token' }
 $run = $null
 for ($i = 0; $i -lt 60; $i++) {
   Start-Sleep -Seconds 6
-  $runs = Invoke-RestMethod -Uri "https://api.github.com/repos/$slug/actions/runs?per_page=1" -Headers $headers -TimeoutSec 25
+  # Filter by the tag name: an unfiltered "latest run" happily reports the previous
+  # release's already-completed run when this push produced no run (or none yet).
+  $runs = Invoke-RestMethod -Uri "https://api.github.com/repos/$slug/actions/runs?branch=$tag&per_page=1" -Headers $headers -TimeoutSec 25
   $run = $runs.workflow_runs[0]
+  if ($null -eq $run) {
+    Write-Host ("  {0} s: waiting for a run on $tag to appear" -f ($i * 6))
+    continue
+  }
   Write-Host ("  {0} s: {1}" -f ($i * 6), $run.status)
   if ($run.status -eq 'completed') { break }
 }
-if (-not $run) { Write-Host 'could not read the workflow run; check the Actions tab' -ForegroundColor Yellow; return }
+if (-not $run) { throw "no workflow run appeared for $tag within six minutes; the tag push did not trigger a publish. Check the Actions tab." }
 if ($run.conclusion -eq 'success') {
   Write-Host "published $($pkg.name)@$next" -ForegroundColor Green
   Write-Host "https://www.npmjs.com/package/$($pkg.name)/v/$next"
