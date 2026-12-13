@@ -514,6 +514,23 @@ window.__ModuleLoader__.load({
       }
 
       /**
+       * List the profile bundles across both Remote arities: current DSH expects one
+       * `ListBundlesOptions` argument, earlier builds expected none and reject the
+       * empty options object. The error arrives as a Remote envelope, so it has to be
+       * read back out of the thrown failure text before retrying argument-free.
+       * @param remote - the pluginManager Remote face.
+       * @returns the listed bundles.
+       */
+      async function listBundlesCompat(remote) {
+        try {
+          return remoteValue(await remote.listBundles({}))
+        } catch (error) {
+          if (!/expected 0 (?:business )?argument/iu.test(failureText(error))) throw error
+          return remoteValue(await remote.listBundles())
+        }
+      }
+
+      /**
        * Update every registry bundle the profile installed, one at a time so the
        * package manager never runs two installs at once.
        */
@@ -525,7 +542,7 @@ window.__ModuleLoader__.load({
         }
         let bundles
         try {
-          const listed = remoteValue(await remote.listBundles())
+          const listed = await listBundlesCompat(remote)
           if (!Array.isArray(listed)) throw new Error('pluginManager.listBundles returned no list')
           bundles = listed
         } catch (error) {

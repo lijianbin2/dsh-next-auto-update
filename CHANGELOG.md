@@ -7,6 +7,12 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闁?no npm publish and no Git tag are involved.
 
+## Unreleased
+
+- **Plugin listing on current DSH builds**: `listBundles` now takes one options
+  argument, so the panel passes `{}` and falls back to the argument-free call on
+  builds that expect none, instead of failing the whole update pass.
+
 ## 1.5.3
 - **App update check**: each run now asks the desktop shell to check again instead of
   trusting the settled snapshot its background poll left behind. The old "current"
