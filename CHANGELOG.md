@@ -14,7 +14,7 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
   original. A button loads the installed version notes on demand. The Host half
   fetches them server-side (the page cannot read the release feed across origins, and
   the GitHub API quota is shared per address), using the releases Atom feed when the
-  API is rate-limited.
+  API is rate-limited. Long notes show a taller preview with expand and collapse.
 
 ## 1.5.4
 - **Plugin listing on current DSH builds**: `listBundles` now takes one options

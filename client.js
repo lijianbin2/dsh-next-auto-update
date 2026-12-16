@@ -109,6 +109,8 @@ window.__ModuleLoader__.load({
         announcementEmpty: 'No notes published for this version yet.',
         announcementFailed: 'Update notes could not be loaded: {reason}',
         announcementSource: 'Read on GitHub',
+        announcementMore: 'Expand all',
+        announcementLess: 'Show less',
         timeoutLabel: 'timed out',
         unknownLabel: 'unknown failure',
         prefPlugins: 'Update installed plugins on launch',
@@ -189,6 +191,8 @@ window.__ModuleLoader__.load({
         announcementEmpty: '该版本暂未发布公告。',
         announcementFailed: '更新公告读取失败：{reason}',
         announcementSource: '在 GitHub 查看原文',
+        announcementMore: '展开全部',
+        announcementLess: '收起',
         timeoutLabel: '超时',
         unknownLabel: '未知错误',
         prefPlugins: '启动时自动更新已安装的插件',
@@ -1253,7 +1257,8 @@ window.__ModuleLoader__.load({
         .dsh-next-auto-update-card-title { margin: 0; font-size: 13px; line-height: 20px; font-weight: 600; }
         .dsh-next-auto-update-hint { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
         .dsh-next-auto-update-announcement-title { font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-primary); }
-        .dsh-next-auto-update-announcement { font-size: 12px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 8px; }
+        .dsh-next-auto-update-announcement { font-size: 12px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow-y: auto; border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 8px; }
+        .dsh-next-auto-update-announcement.is-expanded { max-height: none; overflow-y: visible; }
         .dsh-next-auto-update-bad { color: var(--dsw-alias-state-error-primary); }
         .dsh-next-auto-update-body { font-size: 13px; line-height: 20px; display: flex; flex-direction: column; gap: 8px; }
         .dsh-next-auto-update-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
@@ -1377,6 +1382,7 @@ window.__ModuleLoader__.load({
       const t = controller.t
       const app = snapshot.app
       const running = snapshot.phase === 'running'
+      const [announcementExpanded, setAnnouncementExpanded] = React.useState(false)
 
       const appText = (() => {
         switch (app.phase) {
@@ -1411,6 +1417,7 @@ window.__ModuleLoader__.load({
       const showAnnouncement = announcement !== null && typeof announcement.version === 'string' && announcement.version !== ''
         && typeof announcementTarget === 'string' && announcementTarget !== ''
         && announcement.version === announcementTarget.replace(/^v/iu, '')
+      React.useEffect(() => { setAnnouncementExpanded(false) }, [announcement?.version])
 
       return h('div', { className: 'dsh-next-auto-update-root' },
         styles(),
@@ -1455,9 +1462,17 @@ window.__ModuleLoader__.load({
                 : null,
               showAnnouncement && announcement.status === 'ready'
                 ? h('div', null,
-                    h('div', { className: 'dsh-next-auto-update-announcement-title' },
-                      `${t('announcementTitle')} · ${announcement.version}`),
-                    h('div', { className: 'dsh-next-auto-update-announcement' }, announcement.text),
+                    h('div', { className: 'dsh-next-auto-update-line' },
+                      h('div', { className: 'dsh-next-auto-update-announcement-title' },
+                        `${t('announcementTitle')} · ${announcement.version}`),
+                      typeof announcement.text === 'string' && announcement.text.length > 900
+                        ? h('button', {
+                            type: 'button',
+                            className: 'dsh-next-auto-update-button',
+                            onClick: () => { setAnnouncementExpanded(value => !value) },
+                          }, announcementExpanded ? t('announcementLess') : t('announcementMore'))
+                        : null),
+                    h('div', { className: `dsh-next-auto-update-announcement${announcementExpanded ? ' is-expanded' : ''}` }, announcement.text),
                     h('div', { className: 'dsh-next-auto-update-line' },
                       h('button', {
                         type: 'button',
