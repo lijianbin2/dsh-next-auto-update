@@ -9,11 +9,12 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
-- **DSH NEXT update notes**: when the shell offers a newer version, the panel fetches
-  that version published notes from the release page and shows them in the app card
-  as plain text, with a link to the original. A button loads the installed version
-  notes on demand. The GitHub API by tag is tried first and the releases feed covers
-  rate-limited responses.
+- **DSH NEXT update notes**: when the shell offers a newer version, the panel shows
+  that version published notes in the app card as plain text, with a link to the
+  original. A button loads the installed version notes on demand. The Host half
+  fetches them server-side (the page cannot read the release feed across origins, and
+  the GitHub API quota is shared per address), using the releases Atom feed when the
+  API is rate-limited.
 
 ## 1.5.4
 - **Plugin listing on current DSH builds**: `listBundles` now takes one options

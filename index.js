@@ -87,6 +87,9 @@ const AUTOSTART_INTENT = join(launcherDir(), AUTOSTART_INTENT_NAME)
 /** The loopback route the page calls for start-at-sign-in. */
 const AUTOSTART_PATH = '/auto-update/autostart'
 
+/** The loopback route the page calls for DSH NEXT update notes. */
+const ANNOUNCEMENT_PATH = '/auto-update/announcement'
+
 /** Launchers the wrapper may have disabled when it was killed mid-install. */
 const LAUNCHER_CANDIDATES = [
   join(process.env.USERPROFILE ?? '', '.dsh', 'chrome-bridge', 'host', 'run.bat'),
@@ -277,6 +280,151 @@ async function readJsonBody(req) {
 }
 
 /**
+ * Decide whether a plugin route request may proceed. Current WebServers admit a
+ * required route before dispatch and pass the selected Peer in, so prefer that proof
+ * and do not repeat admission here: calling `admit()` through this plugin's injected
+ * context reaches the nested authentication service without an inject declaration
+ * and throws. Older WebServers pass no Peer; there the older Connection entry points
+ * answer, and the header only the desktop shell adds remains the last proof, because
+ * a browser cannot set it on a cross-origin request without a preflight these routes
+ * refuse.
+ * @param label - route name used in log lines.
+ * @param req - the incoming request.
+ * @param peer - the Peer the WebServer admitted, when it passes one.
+ * @param getConnection - reads the Connection service captured at inject time.
+ * @param log - the operation log writer.
+ * @returns the refusal to send, or undefined when the request may proceed.
+ */
+function connectionAdmission(label, req, peer, getConnection, log) {
+  const shellHeader = typeof req.headers['x-dsh-desktop-renderer'] === 'string'
+  let admitted = peer !== undefined && peer !== null
+  let rejection
+  if (!admitted) {
+    const connection = getConnection()
+    if (connection !== undefined) {
+      try {
+        if (typeof connection.admit === 'function') {
+          const admission = connection.admit({ headers: req.headers })
+          if (admission !== null && typeof admission === 'object' && admission.rejection !== undefined) {
+            rejection = admission.rejection
+          } else {
+            admitted = true
+          }
+        } else if (typeof connection.requestRejection === 'function') {
+          rejection = connection.requestRejection({ headers: req.headers })
+          admitted = rejection === undefined
+        }
+      } catch (error) {
+        // A failed admission probe is not an admission: fall through to the shell
+        // header check below instead of failing the request outright.
+        log(`${label} ${req.method} admission probe failed: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+  }
+  if (rejection !== undefined) return { status: rejection, reason: `admission-${rejection}` }
+  if (!admitted && !shellHeader) return { status: 403, reason: 'not-admitted' }
+  return undefined
+}
+
+/** Decode the HTML and XML entities a release feed can carry. */
+function decodeEntities(text) {
+  return text
+    .replace(/&#x([0-9a-f]+);/giu, (match, hex) => {
+      const code = parseInt(hex, 16)
+      return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match
+    })
+    .replace(/&#(\d+);/gu, (match, decimal) => {
+      const code = parseInt(decimal, 10)
+      return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match
+    })
+    .replace(/&lt;/gu, '<')
+    .replace(/&gt;/gu, '>')
+    .replace(/&quot;/gu, '"')
+    .replace(/&#39;|&apos;/gu, "'")
+    .replace(/&amp;/gu, '&')
+}
+
+/**
+ * Find one version's entry in the releases Atom feed.
+ * @param xml - the feed document.
+ * @param bare - the bare version, e.g. `2.0.28-next`.
+ * @returns the entry's tag, body and page, or undefined.
+ */
+function announcementFromAtom(xml, bare) {
+  const normalize = value => value.trim().replace(/^v/iu, '').toLowerCase()
+  for (const entry of xml.split('<entry>').slice(1)) {
+    const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/u.exec(entry)
+    const versionMatch = titleMatch === null ? null : /v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?)/u.exec(decodeEntities(titleMatch[1]))
+    if (versionMatch === null || normalize(versionMatch[0]) !== normalize(bare)) continue
+    const contentMatch = /<content[^>]*>([\s\S]*?)<\/content>/u.exec(entry)
+    if (contentMatch === null) continue
+    const body = decodeEntities(contentMatch[1])
+    if (body.trim() === '') continue
+    const linkMatch = /<link[^>]*href="([^"]+)"/u.exec(entry)
+    return {
+      found: true,
+      tagName: versionMatch[0],
+      body,
+      htmlUrl: linkMatch !== null ? decodeEntities(linkMatch[1]) : '',
+    }
+  }
+  return undefined
+}
+
+/**
+ * Fetch one DSH NEXT version's published notes. Server-side on purpose: the page
+ * runs in a browser context where the feed carries no CORS grant and the GitHub API
+ * is rate-limited per shared address, while the Host can use the feed directly.
+ * @param bare - the bare version, e.g. `2.0.28-next`.
+ * @returns the announcement, or `{ found: false }` when no release matches.
+ */
+async function fetchAnnouncement(bare) {
+  const normalize = value => value.trim().replace(/^v/iu, '').toLowerCase()
+  let httpFailure
+  for (const tag of [`v${bare}`, bare]) {
+    try {
+      const response = await fetch(`https://api.github.com/repos/anywhere-labs/dsh-desktop/releases/tags/${encodeURIComponent(tag)}`, {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'dsh-next-auto-update' },
+        signal: AbortSignal.timeout(15000),
+      })
+      if (response.status === 404) continue
+      if (!response.ok) {
+        httpFailure = new Error(`GitHub ${response.status}`)
+        continue
+      }
+      const data = await response.json().catch(() => undefined)
+      if (data !== undefined && data !== null && typeof data.tag_name === 'string'
+        && normalize(data.tag_name) === normalize(bare) && typeof data.body === 'string' && data.body.trim() !== '') {
+        return {
+          found: true,
+          tagName: data.tag_name,
+          body: data.body,
+          htmlUrl: typeof data.html_url === 'string' ? data.html_url : '',
+        }
+      }
+    } catch (error) {
+      httpFailure ??= error instanceof Error ? error : new Error(String(error))
+    }
+  }
+  try {
+    const response = await fetch('https://github.com/anywhere-labs/dsh-desktop/releases.atom', {
+      headers: { 'User-Agent': 'dsh-next-auto-update' },
+      signal: AbortSignal.timeout(15000),
+    })
+    if (response.ok) {
+      const found = announcementFromAtom(await response.text(), bare)
+      if (found !== undefined) return found
+    } else if (response.status !== 404) {
+      httpFailure = new Error(`GitHub ${response.status}`)
+    }
+  } catch (error) {
+    httpFailure ??= error instanceof Error ? error : new Error(String(error))
+  }
+  if (httpFailure !== undefined) throw httpFailure
+  return { found: false }
+}
+
+/**
  * Expose the start-at-sign-in state to the page through one loopback route. The
  * route needs no secret of its own: the Host answers plugin routes only for an
  * authenticated Peer, so an unauthenticated caller never reaches this handler.
@@ -297,47 +445,10 @@ function exposeAutostart(ctx, getConnection, executable, log) {
         })
         res.end(JSON.stringify(body))
       }
-      // Admission is the Host's own decision, not an Origin allowlist: a null origin is
-      // what a sandboxed iframe sends, so trusting it would let any page toggle the
-      // switch. Current WebServers admit a required route before dispatch and pass
-      // the selected Peer in, so prefer that proof and do not repeat admission here:
-      // calling `admit()` through this plugin's injected context reaches the nested
-      // authentication service without an inject declaration and throws. Older
-      // WebServers pass no Peer; there the older Connection entry points answer, and
-      // the header only the desktop shell adds remains the last proof, because a
-      // browser cannot set it on a cross-origin request without a preflight this
-      // route refuses.
-      const connection = getConnection()
-      const shellHeader = typeof req.headers['x-dsh-desktop-renderer'] === 'string'
-      let rejection
-      let admitted = peer !== undefined && peer !== null
-      if (!admitted && connection !== undefined) {
-        try {
-          if (typeof connection.admit === 'function') {
-            const admission = connection.admit({ headers: req.headers })
-            if (admission !== null && typeof admission === 'object' && admission.rejection !== undefined) {
-              rejection = admission.rejection
-            } else {
-              admitted = true
-            }
-          } else if (typeof connection.requestRejection === 'function') {
-            rejection = connection.requestRejection({ headers: req.headers })
-            admitted = rejection === undefined
-          }
-        } catch (error) {
-          // A failed admission probe is not an admission: fall through to the shell
-          // header check below instead of failing the request outright.
-          log(`autostart ${req.method} admission probe failed: ${error instanceof Error ? error.message : String(error)}`)
-        }
-      }
-      if (rejection !== undefined) {
-        log(`autostart ${req.method} rejected by Connection: ${rejection}`)
-        send(rejection, { ok: false, reason: `admission-${rejection}` })
-        return
-      }
-      if (!admitted && !shellHeader) {
-        log(`autostart ${req.method} refused: not admitted by Connection and no shell header`)
-        send(403, { ok: false, reason: 'not-admitted' })
+      const denied = connectionAdmission('autostart', req, peer, getConnection, log)
+      if (denied !== undefined) {
+        log(`autostart ${req.method} refused: ${denied.reason}`)
+        send(denied.status, { ok: false, reason: denied.reason })
         return
       }
       if (req.method === 'GET' || req.method === 'HEAD') {
@@ -359,6 +470,64 @@ function exposeAutostart(ctx, getConnection, executable, log) {
     },
   }), 'auto-update: autostart route')
 
+}
+
+/**
+ * Expose DSH NEXT update notes through a loopback route, fetched Host-side because
+ * the page cannot read the release feed across origins and the GitHub API is
+ * rate-limited per shared address.
+ * @param ctx - the Host plugin context that carries `webServer`.
+ * @param getConnection - reads the Connection service captured at inject time.
+ * @param log - the operation log writer.
+ */
+function exposeAnnouncementRoute(ctx, getConnection, log) {
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: ANNOUNCEMENT_PATH,
+    auth: 'required',
+    handler: async (req, res, peer) => {
+      const send = (status, body) => {
+        res.writeHead(status, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+        })
+        res.end(JSON.stringify(body))
+      }
+      const denied = connectionAdmission('announcement', req, peer, getConnection, log)
+      if (denied !== undefined) {
+        log(`announcement ${req.method} refused: ${denied.reason}`)
+        send(denied.status, { ok: false, reason: denied.reason })
+        return
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        send(405, { ok: false, reason: 'method' })
+        return
+      }
+      let version = ''
+      try {
+        version = new URL(req.url ?? '', 'http://127.0.0.1').searchParams.get('version') ?? ''
+      } catch {
+        version = ''
+      }
+      const bare = version.trim().replace(/^v/iu, '')
+      if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$/u.test(bare)) {
+        send(400, { ok: false, reason: 'version' })
+        return
+      }
+      try {
+        const found = await fetchAnnouncement(bare)
+        if (!found.found) {
+          send(404, { ok: false, reason: 'announcement-not-found' })
+          return
+        }
+        send(200, { ok: true, found: true, version: bare, tagName: found.tagName, body: found.body, htmlUrl: found.htmlUrl })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        log(`announcement fetch failed for ${bare}: ${message}`)
+        send(502, { ok: false, reason: message })
+      }
+    },
+  }), 'auto-update: announcement route')
 }
 
 /**
@@ -523,6 +692,8 @@ export function apply(ctx) {
       return
     }
     exposeAutostart(webCtx, () => hostConnection, executable, log)
+    exposeAnnouncementRoute(webCtx, () => hostConnection, log)
+    log('announcement route ready')
     // One entry lives in the Startup folder. A Run value an earlier build wrote is
     // removed, and a Startup copy that disappeared is restored from the switch record.
     const state = readAutostart(executable)

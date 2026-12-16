@@ -28,6 +28,7 @@ window.__ModuleLoader__.load({
     const PANEL_ID = 'auto-update'
     /** The Host half's loopback route for start-at-sign-in. */
     const AUTOSTART_PATH = '/auto-update/autostart'
+    const ANNOUNCEMENT_PATH = '/auto-update/announcement'
 
     const OWN_PACKAGE = 'dsh-next-auto-update'
     const STORAGE_KEY = 'dsh-next-auto-update/v1'
@@ -286,8 +287,9 @@ window.__ModuleLoader__.load({
 
     /**
      * Fetch the published notes for one DSH NEXT version from the release page the
-     * manual-update path already uses. The GitHub API by tag is tried first; the
-     * releases Atom feed covers the recent versions when the API is rate-limited.
+     * manual-update path already uses. The Host half is asked first (it can read the
+     * feed the browser cannot); without it, the GitHub API by tag is tried, then the
+     * releases Atom feed for recent versions when the API is rate-limited.
      * @param version - the bare version, e.g. `2.0.28-next`.
      * @param fetchImpl - the fetch to use (injectable for tests).
      * @returns the notes and their page, or null when no release matches.
@@ -296,6 +298,33 @@ window.__ModuleLoader__.load({
       const bare = typeof version === 'string' ? version.trim().replace(/^v/iu, '') : ''
       if (bare === '') return null
       const doFetch = fetchImpl ?? ((url, init) => fetch(url, { credentials: 'omit', ...(init ?? {}) }))
+      // The Host half fetches server-side: this page cannot read the Atom feed across
+      // origins, and the API quota is shared per address. Only the Host route's own
+      // found / not-found answers settle the result; anything else (an older Host
+      // half without the route, a refused local call) falls through to the direct
+      // attempts below.
+      try {
+        const local = await doFetch(`${ANNOUNCEMENT_PATH}?version=${encodeURIComponent(bare)}`, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        })
+        const data = await local.json().catch(() => undefined)
+        if (local.ok && data !== undefined && data !== null && data.found === true && typeof data.body === 'string') {
+          const text = announcementPlainText(data.body)
+          if (text !== '') {
+            return {
+              version: bare,
+              text: text.slice(0, 6000),
+              url: typeof data.htmlUrl === 'string' && data.htmlUrl !== '' ? data.htmlUrl : RELEASES_URL,
+            }
+          }
+        }
+        if (local.status === 404 && data !== undefined && data !== null && data.reason === 'announcement-not-found') {
+          return null
+        }
+      } catch {
+        // No Host route answered: use the direct attempts.
+      }
       let lastError
       let httpFailure
       let sawResponse = false
