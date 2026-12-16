@@ -7,8 +7,7 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闂?no npm publish and no Git tag are involved.
 
-## Unreleased
-
+## 1.6.0
 - **DSH NEXT update notes**: when the shell offers a newer version, the panel shows
   that version published notes in the app card as plain text, with a link to the
   original. A button loads the installed version notes on demand. The Host half
