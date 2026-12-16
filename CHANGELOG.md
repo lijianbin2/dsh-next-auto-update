@@ -7,6 +7,14 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闂?no npm publish and no Git tag are involved.
 
+## Unreleased
+
+- **DSH NEXT update notes**: when the shell offers a newer version, the panel fetches
+  that version published notes from the release page and shows them in the app card
+  as plain text, with a link to the original. A button loads the installed version
+  notes on demand. The GitHub API by tag is tried first and the releases feed covers
+  rate-limited responses.
+
 ## 1.5.4
 - **Plugin listing on current DSH builds**: `listBundles` now takes one options
   argument, so the panel passes `{}` and falls back to the argument-free call on

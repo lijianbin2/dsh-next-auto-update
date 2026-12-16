@@ -102,6 +102,12 @@ window.__ModuleLoader__.load({
         reasonUnknown: 'Registry check failed',
         pluginManagerMissing: 'Plugin management is unavailable in this window.',
         appInstallingSoon: 'Handing version {version} to the installer — DSH NEXT closes briefly…',
+        announcementTitle: 'Update notes',
+        announcementView: 'View update notes',
+        announcementLoading: 'Loading update notes…',
+        announcementEmpty: 'No notes published for this version yet.',
+        announcementFailed: 'Update notes could not be loaded: {reason}',
+        announcementSource: 'Read on GitHub',
         timeoutLabel: 'timed out',
         unknownLabel: 'unknown failure',
         prefPlugins: 'Update installed plugins on launch',
@@ -176,6 +182,12 @@ window.__ModuleLoader__.load({
         reasonUnknown: '注册表检查失败',
         pluginManagerMissing: '当前窗口无法管理插件。',
         appInstallingSoon: '正在把版本 {version} 交给安装器，DSH NEXT 会短暂关闭…',
+        announcementTitle: '更新公告',
+        announcementView: '查看更新公告',
+        announcementLoading: '正在读取更新公告…',
+        announcementEmpty: '该版本暂未发布公告。',
+        announcementFailed: '更新公告读取失败：{reason}',
+        announcementSource: '在 GitHub 查看原文',
         timeoutLabel: '超时',
         unknownLabel: '未知错误',
         prefPlugins: '启动时自动更新已安装的插件',
@@ -212,6 +224,140 @@ window.__ModuleLoader__.load({
       if (typeof error.message === 'string' && error.message !== '') return error.message
       if (typeof error.code === 'string' && error.code !== '') return error.code
       return String(error)
+    }
+
+    /** Decode the HTML and XML entities a release feed or body can carry. */
+    function decodeEntities(text) {
+      return text
+        .replace(/&#x([0-9a-f]+);/giu, (match, hex) => {
+          const code = parseInt(hex, 16)
+          return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match
+        })
+        .replace(/&#(\d+);/gu, (match, decimal) => {
+          const code = parseInt(decimal, 10)
+          return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match
+        })
+        .replace(/&lt;/gu, '<')
+        .replace(/&gt;/gu, '>')
+        .replace(/&quot;/gu, '"')
+        .replace(/&#39;|&apos;/gu, "'")
+        .replace(/&amp;/gu, '&')
+    }
+
+    /**
+     * Flatten a release body to the plain text this page can safely show: no markup
+     * is ever inserted as HTML, so tags are dropped and Markdown punctuation that only
+     * styles the text is removed.
+     * @param markdown - the raw release body (Markdown, or HTML from a feed).
+     * @returns readable plain text.
+     */
+    function announcementPlainText(markdown) {
+      if (typeof markdown !== 'string') return ''
+      let text = decodeEntities(markdown)
+      text = text
+        .replace(/<(https?:\/\/[^>\s]+)>/gu, '$1')
+        .replace(/<br\s*\/?>/giu, '\n')
+        .replace(/<\/(p|div|li|h[1-6]|tr|blockquote)>/giu, '\n')
+        .replace(/<[^>]*>/gu, '')
+      text = decodeEntities(text)
+      return text
+        .split('\n')
+        .map(line => line
+          .replace(/^\s{0,3}#{1,6}\s+/u, '')
+          .replace(/^(\s*)>\s?/u, '$1')
+          .replace(/!\[[^\]]*\]\([^)]*\)/gu, '')
+          .replace(/\[([^\]]*)\]\([^)]*\)/gu, '$1')
+          .replace(/\*\*([^*]+)\*\*/gu, '$1')
+          .replace(/__([^_]+)__/gu, '$1')
+          .replace(/`([^`]+)`/gu, '$1')
+          .replace(/^(\s*)[-*+]\s+/u, '$1- ')
+          .replace(/\s+$/u, ''))
+        .join('\n')
+        .replace(/\n{3,}/gu, '\n\n')
+        .trim()
+    }
+
+    /** Whether a release tag names `version`, ignoring a leading `v`. */
+    function sameReleaseTag(tagName, version) {
+      if (typeof tagName !== 'string' || typeof version !== 'string') return false
+      const normalize = value => value.trim().replace(/^v/iu, '').toLowerCase()
+      return normalize(tagName) !== '' && normalize(tagName) === normalize(version)
+    }
+
+    /**
+     * Fetch the published notes for one DSH NEXT version from the release page the
+     * manual-update path already uses. The GitHub API by tag is tried first; the
+     * releases Atom feed covers the recent versions when the API is rate-limited.
+     * @param version - the bare version, e.g. `2.0.28-next`.
+     * @param fetchImpl - the fetch to use (injectable for tests).
+     * @returns the notes and their page, or null when no release matches.
+     */
+    async function fetchReleaseAnnouncement(version, fetchImpl) {
+      const bare = typeof version === 'string' ? version.trim().replace(/^v/iu, '') : ''
+      if (bare === '') return null
+      const doFetch = fetchImpl ?? ((url, init) => fetch(url, { credentials: 'omit', ...(init ?? {}) }))
+      let lastError
+      let httpFailure
+      let sawResponse = false
+      for (const tag of [`v${bare}`, bare]) {
+        let response
+        try {
+          response = await doFetch(`https://api.github.com/repos/anywhere-labs/dsh-desktop/releases/tags/${encodeURIComponent(tag)}`, {
+            headers: { Accept: 'application/vnd.github+json' },
+          })
+        } catch (error) {
+          lastError = error
+          continue
+        }
+        sawResponse = true
+        if (response.status === 404) continue
+        if (!response.ok) {
+          httpFailure = new Error(`GitHub ${response.status}`)
+          continue
+        }
+        const data = await response.json().catch(() => undefined)
+        if (data !== undefined && data !== null && sameReleaseTag(data.tag_name, bare) && typeof data.body === 'string') {
+          const text = announcementPlainText(data.body)
+          if (text !== '') {
+            return {
+              version: bare,
+              text: text.slice(0, 6000),
+              url: typeof data.html_url === 'string' && data.html_url !== '' ? data.html_url : RELEASES_URL,
+            }
+          }
+        }
+      }
+      try {
+        const response = await doFetch('https://github.com/anywhere-labs/dsh-desktop/releases.atom', {})
+        sawResponse = true
+        if (response.ok) {
+          const xml = await response.text()
+          for (const entry of xml.split('<entry>').slice(1)) {
+            const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/u.exec(entry)
+            const versionMatch = titleMatch === null ? null : /v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?)/u.exec(decodeEntities(titleMatch[1]))
+            if (versionMatch === null || !sameReleaseTag(versionMatch[0], bare)) continue
+            const contentMatch = /<content[^>]*>([\s\S]*?)<\/content>/u.exec(entry)
+            if (contentMatch === null) continue
+            const text = announcementPlainText(contentMatch[1])
+            if (text === '') continue
+            const linkMatch = /<link[^>]*href="([^"]+)"/u.exec(entry)
+            return {
+              version: bare,
+              text: text.slice(0, 6000),
+              url: linkMatch !== null && linkMatch[1] !== '' ? decodeEntities(linkMatch[1]) : RELEASES_URL,
+            }
+          }
+        } else if (response.status !== 404) {
+          httpFailure = new Error(`GitHub ${response.status}`)
+        }
+      } catch (error) {
+        lastError = lastError ?? error
+      }
+      if (httpFailure !== undefined) throw httpFailure
+      // Nothing answered at all (every attempt threw) is a load failure worth
+      // showing; a answered 404 with no matching entry is the empty state.
+      if (lastError !== undefined && !sawResponse) throw lastError
+      return null
     }
 
     /** Whether a registry version carries a semver pre-release suffix. */
@@ -278,7 +424,15 @@ window.__ModuleLoader__.load({
 
     /** The empty app section for one run. */
     function emptyApp() {
-      return { supported: null, current: null, phase: 'idle', version: null, percent: null, error: null }
+      return {
+        supported: null,
+        current: null,
+        phase: 'idle',
+        version: null,
+        percent: null,
+        error: null,
+        announcement: { version: null, status: 'idle', text: null, url: null, error: null },
+      }
     }
 
     /**
@@ -732,6 +886,9 @@ window.__ModuleLoader__.load({
           patchApp({ phase: 'current', version: installed })
           return
         }
+        // A genuinely newer release is exactly when its notes matter, whatever this
+        // run goes on to do with the download.
+        if (version !== null) void loadAnnouncement(version)
         if (snapshot.installable !== true) {
           patchApp({ phase: 'manual', version })
           return
@@ -854,14 +1011,49 @@ window.__ModuleLoader__.load({
 
       /** Open the release page for a build with no in-app installer. */
       function openReleasePage() {
+        openUrl(RELEASES_URL)
+      }
+
+      /** Open one announcement source page. */
+      function openUrl(url) {
+        if (typeof url !== 'string' || url === '') return
         try {
-          window.open(RELEASES_URL, '_blank', 'noopener,noreferrer')
+          window.open(url, '_blank', 'noopener,noreferrer')
         } catch {
           // A blocked popup leaves the panel as the only surface.
         }
       }
 
+      /**
+       * Load the published notes for one DSH NEXT version into the app section.
+       * @param version - the version to announce (the offered update, or the installed one on request).
+       */
+      async function loadAnnouncement(version) {
+        if (typeof version !== 'string' || version.trim() === '') return
+        const bare = version.trim().replace(/^v/iu, '')
+        const existing = state.app.announcement
+        if (existing !== null && typeof existing === 'object' && existing.version === bare
+          && (existing.status === 'ready' || existing.status === 'loading')) return
+        const request = ++announcementRequest
+        patchApp({ announcement: { version: bare, status: 'loading', text: null, url: null, error: null } })
+        try {
+          const found = await fetchReleaseAnnouncement(bare)
+          if (request !== announcementRequest) return
+          if (found === null) {
+            patchApp({ announcement: { version: bare, status: 'empty', text: null, url: RELEASES_URL, error: null } })
+          } else {
+            patchApp({ announcement: { version: found.version, status: 'ready', text: found.text, url: found.url, error: null } })
+          }
+        } catch (error) {
+          if (request !== announcementRequest) return
+          patchApp({ announcement: { version: bare, status: 'error', text: null, url: RELEASES_URL, error: failureText(error) } })
+        }
+        persist()
+      }
+
       let running = false
+      /** Monotonic id, so a slower announcement fetch cannot overwrite a newer one. */
+      let announcementRequest = 0
 
       /**
        * Claim this window's run in shared storage before touching the profile, so
@@ -996,6 +1188,8 @@ window.__ModuleLoader__.load({
         installAppNow,
         downloadAndInstall,
         openReleasePage,
+        loadAnnouncement,
+        openUrl,
         setPreference,
         updateProgress,
         loadAutostart,
@@ -1029,6 +1223,8 @@ window.__ModuleLoader__.load({
         .dsh-next-auto-update-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
         .dsh-next-auto-update-card-title { margin: 0; font-size: 13px; line-height: 20px; font-weight: 600; }
         .dsh-next-auto-update-hint { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+        .dsh-next-auto-update-announcement-title { font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+        .dsh-next-auto-update-announcement { font-size: 12px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 8px; }
         .dsh-next-auto-update-bad { color: var(--dsw-alias-state-error-primary); }
         .dsh-next-auto-update-body { font-size: 13px; line-height: 20px; display: flex; flex-direction: column; gap: 8px; }
         .dsh-next-auto-update-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
@@ -1181,6 +1377,11 @@ window.__ModuleLoader__.load({
             : app.phase === 'ready' || app.phase === 'available' || app.phase === 'manual'
               ? 'warn'
               : undefined
+      const announcement = app.announcement !== null && typeof app.announcement === 'object' ? app.announcement : null
+      const announcementTarget = app.version || app.current
+      const showAnnouncement = announcement !== null && typeof announcement.version === 'string' && announcement.version !== ''
+        && typeof announcementTarget === 'string' && announcementTarget !== ''
+        && announcement.version === announcementTarget.replace(/^v/iu, '')
 
       return h('div', { className: 'dsh-next-auto-update-root' },
         styles(),
@@ -1220,6 +1421,36 @@ window.__ModuleLoader__.load({
                 app.current !== null && app.current !== undefined
                   ? t('currentVersion', { version: app.current })
                   : t('versionUnknown')),
+              showAnnouncement && announcement.status === 'loading'
+                ? h('div', { className: 'dsh-next-auto-update-hint' }, t('announcementLoading'))
+                : null,
+              showAnnouncement && announcement.status === 'ready'
+                ? h('div', null,
+                    h('div', { className: 'dsh-next-auto-update-announcement-title' },
+                      `${t('announcementTitle')} · ${announcement.version}`),
+                    h('div', { className: 'dsh-next-auto-update-announcement' }, announcement.text),
+                    h('div', { className: 'dsh-next-auto-update-line' },
+                      h('button', {
+                        type: 'button',
+                        className: 'dsh-next-auto-update-button',
+                        onClick: () => { controller.openUrl(announcement.url) },
+                      }, t('announcementSource'))))
+                : null,
+              showAnnouncement && announcement.status === 'empty'
+                ? h('div', { className: 'dsh-next-auto-update-hint' }, t('announcementEmpty'))
+                : null,
+              showAnnouncement && announcement.status === 'error'
+                ? h('div', { className: 'dsh-next-auto-update-hint dsh-next-auto-update-bad' },
+                    t('announcementFailed', { reason: announcement.error || 'unknown' }))
+                : null,
+              announcementTarget && (!showAnnouncement || announcement.status === 'error' || announcement.status === 'empty')
+                ? h('div', { className: 'dsh-next-auto-update-line' },
+                    h('button', {
+                      type: 'button',
+                      className: 'dsh-next-auto-update-button',
+                      onClick: () => { void controller.loadAnnouncement(announcementTarget) },
+                    }, t('announcementView')))
+                : null,
               app.phase === 'available'
                 ? h('div', { className: 'dsh-next-auto-update-line' },
                     h('button', {
