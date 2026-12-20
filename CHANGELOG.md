@@ -13,6 +13,10 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
   opens, once per window session so a reload does not repeat it. One hour idle
   while it stays open (no input, or in the background) triggers one extra check,
   at most once an hour. The panel's Check now is unchanged.
+- **Scheduled-task guard**: automatic runs (launch and idle) now check the schedule
+  Remote first and defer when a task is executing or due within five minutes, so a
+  plugin swap cannot remove a provider out from under a running task. A deferred
+  launch retries in a minute instead of waiting for the idle cap.
 - **Plugin failure reasons**: the manager reports failures through `error.code` and
   `error.diagnostic`, with no `message`, so the panel showed every one as "unknown".
   It now reads the code, explains the common ones (a bundle in use by a session, or

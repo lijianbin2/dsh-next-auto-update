@@ -58,8 +58,11 @@ shortly after the page loads, once per window session, so reloading the panel
 does not repeat it. While the app stays open, one hour
 without input (or in the background) triggers one more check, no more often
 than once an hour. An interrupted pass (a reload during the
-run) resumes after 90 seconds. Preferences and the last report live in the
-window's local storage, and two DSH windows cannot run a pass at the same time.
+run) resumes after 90 seconds. Before any automatic pass the plugin asks the
+schedule Remote whether a task is running or due within five minutes; if so it
+defers, so a plugin swap cannot pull the adapter out from under a task.
+Preferences and the last report live in the window's local storage, and two DSH
+windows cannot run a pass at the same time.
 
 ## Start at sign-in
 
@@ -148,7 +151,7 @@ an ordinary browser the card says so and only plugins are updated.
 左侧栏「自动更新」页：打开 DSH NEXT 时，先把所有从注册表安装的插件更新到最新兼容版本，
 再更新 DSH NEXT 自身——检查、下载官方安装包、安装并重启。插件逐个安装，行内显示
 「正在核对版本 / 正在移除旧版本 / 正在安装新版本」；被 Host 回滚的失败会写明回滚到的版本。
-「立即检查」可随时手动跑一次；启动后很快就会自动检查一次，每个窗口会话只跑一次，刷新页面不会重复。之后应用保持打开时，若 1 小时无操作（或切到后台 1 小时）会再检查一次，两次间隔至少 1 小时；中断的轮次 90 秒后续跑。
+「立即检查」可随时手动跑一次；启动后很快就会自动检查一次，每个窗口会话只跑一次，刷新页面不会重复。之后应用保持打开时，若 1 小时无操作（或切到后台 1 小时）会再检查一次，两次间隔至少 1 小时；中断的轮次 90 秒后续跑。每次自动检查前都会先问定时任务：若有任务正在执行，或 5 分钟内即将触发，就推迟这次检查，避免更新插件时把任务正在用的适配器换掉。
 
 不动的部分：随安装包自带的官方插件（如 `dshmarket`，由 DSH NEXT 带着走）、本地路径或
 Git 提交安装的插件（列为已跳过）。自动安装仅在 Windows 上生效（包装脚本是 PowerShell + Win32_Process，且它绕过的目录占用是 Windows 特有的），其他平台由桌面端自行安装。应用更新始终走桌面端自带的更新器，本插件不自己下载或

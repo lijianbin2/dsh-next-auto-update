@@ -46,6 +46,8 @@ window.__ModuleLoader__.load({
     const IDLE_HIDDEN_MS = 60 * 60 * 1000
     /** Smallest gap between two idle checks, so a busy session cannot spam runs. */
     const IDLE_MIN_GAP_MS = 60 * 60 * 1000
+    /** Defer a check this close to a scheduled task firing. */
+    const SCHEDULE_GUARD_MS = 5 * 60 * 1000
 
     const DEFAULT_PREFS = {
       plugins: true,
@@ -1227,6 +1229,35 @@ window.__ModuleLoader__.load({
       /** The launch run is marked per session; an idle run is not, but is rate limited. */
       let idleRunReason = false
 
+      /**
+       * Check whether a scheduled task is running or about to fire. A task with
+       * `executionActive` has a delivery queued or running in its target Session;
+       * updating plugins at that moment is what produced `bundle-in-use` failures
+       * and a task failing with NO_ADAPTER right after an app restart. Access is
+       * optional: without the schedule Remote, nothing is known and the run
+       * proceeds as before.
+       * @returns true only when an active task is busy or due within the window.
+       */
+      async function scheduledTaskBusy() {
+        const schedule = ctx.remote === undefined ? undefined : ctx.remote.schedule
+        if (schedule === undefined || typeof schedule.list !== 'function') return false
+        let answer
+        try {
+          answer = remoteValue(await schedule.list({ active: true, limit: 500 }))
+        } catch {
+          return false
+        }
+        if (answer === null || typeof answer !== 'object' || !Array.isArray(answer.items)) return false
+        const now = Date.now()
+        for (const task of answer.items) {
+          if (task === null || typeof task !== 'object' || task.status !== 'active') continue
+          if (task.executionActive === true) return true
+          const due = typeof task.scheduledAt === 'string' ? Date.parse(task.scheduledAt) : NaN
+          if (Number.isFinite(due) && due - now >= 0 && due - now <= SCHEDULE_GUARD_MS) return true
+        }
+        return false
+      }
+
       /** Start watching for a long quiet stretch after the launch run has finished. */
       function startIdleWatch() {
         stopIdleWatch()
@@ -1244,7 +1275,7 @@ window.__ModuleLoader__.load({
        * launch run itself is immediate; this only catches releases published
        * while the user kept the app open.
        */
-      function checkIdle() {
+      async function checkIdle() {
         if (running) return
         if (idleRunReason) return
         const now = Date.now()
@@ -1252,6 +1283,10 @@ window.__ModuleLoader__.load({
         const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
         const idleFor = now - lastActivityAt
         if (idleFor < (hidden ? IDLE_HIDDEN_MS : IDLE_AFTER_MS)) return
+        if (await scheduledTaskBusy()) {
+          lastActivityAt = Date.now()
+          return
+        }
         idleRunReason = true
         lastIdleRunAt = now
         stopIdleWatch()
@@ -1282,8 +1317,20 @@ window.__ModuleLoader__.load({
           return
         }
         console.log('[auto-update] launch: run scheduled')
-        launchTimer = window.setTimeout(() => {
+        launchTimer = window.setTimeout(async () => {
           launchTimer = null
+          // A task already running (or due in a few minutes) owns the app: do not
+          // replace its plugins underneath it, and retry shortly after it settles.
+          if (await scheduledTaskBusy()) {
+            console.log('[auto-update] launch: deferred, a scheduled task is active or due')
+            // Recheck in a minute rather than waiting for the one-hour idle cap:
+            // a due task settles in a few minutes.
+            launchTimer = window.setTimeout(() => {
+              launchTimer = null
+              scheduleLaunchRun()
+            }, 60 * 1000)
+            return
+          }
           void run('launch').then(startIdleWatch)
         }, LAUNCH_DELAY_MS)
       }
@@ -1705,7 +1752,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'remote', 'remote.pluginManager', 'remoteAccess'],
+      inject: ['slots', 'locale', 'remote', 'remote.pluginManager', 'remoteAccess', 'remote.schedule'],
 
       /**
        * Contribute the sidebar entry and its page, then start the launch run once
