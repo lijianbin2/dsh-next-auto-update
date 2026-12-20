@@ -40,10 +40,12 @@ window.__ModuleLoader__.load({
     const RETRY_FLOOR_MS = 90 * 1000
     /** Let the page finish booting (connection, layout) before touching the profile. */
     const LAUNCH_DELAY_MS = 2500
-    /** Without input for this long, the page is idle enough to run the check. */
-    const IDLE_AFTER_MS = 15 * 1000
-    /** Never wait longer than this for idle: a busy user still gets one check. */
-    const IDLE_MAX_WAIT_MS = 3 * 60 * 1000
+    /** A long quiet stretch during use is worth one extra check. */
+    const IDLE_AFTER_MS = 10 * 60 * 1000
+    /** A hidden tab is a quieter signal, so it needs less time. */
+    const IDLE_HIDDEN_MS = 3 * 60 * 1000
+    /** Smallest gap between two idle checks, so a twitchy pointer cannot spam runs. */
+    const IDLE_MIN_GAP_MS = 10 * 60 * 1000
 
     const DEFAULT_PREFS = {
       plugins: true,
@@ -131,7 +133,7 @@ window.__ModuleLoader__.load({
         prefAutostartSilent: 'Start minimized to the taskbar',
         autostartSilentOn: 'Starts minimized: no window opens, and its taskbar button shows it is running.',
         autostartSilentOff: 'Starts with its window open, like a normal launch.',
-        footer: 'A plugin update applies right away; an app update restarts DSH NEXT. A launch check waits until this window is idle, once per session.',
+        footer: 'A plugin update applies right away; an app update restarts DSH NEXT. It checks on launch, then again after a long idle stretch; Check now runs anytime.',
         runManual: 'manual',
         runAuto: 'automatic',
         pluginError: 'Plugin updates could not complete: {reason}',
@@ -215,7 +217,7 @@ window.__ModuleLoader__.load({
         prefAutostartSilent: '开机后最小化到任务栏',
         autostartSilentOn: '启动后不弹窗口，直接最小化在任务栏，任务栏按钮可见。',
         autostartSilentOff: '启动时正常打开窗口。',
-        footer: '插件更新立即生效；应用更新会重启 DSH NEXT。启动后会在空闲时检查一次；手动检查不受此限制。',
+        footer: '插件更新立即生效；应用更新会重启 DSH NEXT。启动后即检查一次，使用过程中长时间空闲会再检查一次；「立即检查」随时可用。',
         runManual: '手动',
         runAuto: '自动',
         pluginError: '插件更新未能完成：{reason}',
@@ -1221,29 +1223,52 @@ window.__ModuleLoader__.load({
       function markActivity() { lastActivityAt = Date.now() }
 
       let lastActivityAt = 0
-      let idleStartedAt = 0
+      let lastIdleRunAt = 0
+      /** The launch run is marked per session; an idle run is not, but is rate limited. */
+      let idleRunReason = false
 
-      /** Fire the launch run once the page has been idle, or the cap is reached. */
-      function checkIdle() {
-        if (running) { stopIdleWatch(); markLaunchSession(); return }
-        const now = Date.now()
-        const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
-        const quiet = now - lastActivityAt >= IDLE_AFTER_MS
-        const capped = now - idleStartedAt >= IDLE_MAX_WAIT_MS
-        if (!hidden && !quiet && !capped) return
+      /** Start watching for a long quiet stretch after the launch run has finished. */
+      function startIdleWatch() {
         stopIdleWatch()
-        markLaunchSession()
-        console.log(`[auto-update] launch: running after ${Math.round((now - idleStartedAt) / 1000)}s (${hidden ? 'hidden' : capped ? 'cap' : 'idle'})`)
-        void run('launch')
+        lastActivityAt = Date.now()
+        idleActivity = [
+          [document, 'pointerdown'], [document, 'keydown'], [document, 'wheel'],
+          [document, 'touchstart'], [document, 'visibilitychange'],
+        ]
+        for (const [target, type] of idleActivity) target.addEventListener(type, markActivity, true)
+        idleTimer = window.setInterval(checkIdle, 1000)
       }
 
       /**
-       * Schedule one launch run per window session, after the page settles. It
-       * waits for an idle moment instead of refusing to run for six hours; an
-       * interrupted attempt still resumes after the short retry floor.
+       * After a long idle stretch in an open session, run one extra check. The
+       * launch run itself is immediate; this only catches releases published
+       * while the user kept the app open.
+       */
+      function checkIdle() {
+        if (running) return
+        if (idleRunReason) return
+        const now = Date.now()
+        if (now - lastIdleRunAt < IDLE_MIN_GAP_MS) return
+        const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
+        const idleFor = now - lastActivityAt
+        if (idleFor < (hidden ? IDLE_HIDDEN_MS : IDLE_AFTER_MS)) return
+        idleRunReason = true
+        lastIdleRunAt = now
+        stopIdleWatch()
+        console.log(`[auto-update] idle check after ${Math.round(idleFor / 1000)}s (${hidden ? 'hidden' : 'quiet'})`)
+        void run('idle').then(() => {
+          idleRunReason = false
+          if (!state.finishedAt || Date.now() - state.finishedAt > IDLE_MIN_GAP_MS) startIdleWatch()
+        })
+      }
+
+      /**
+       * Run the launch check once the page settles, then watch for an idle moment
+       * during the session. An interrupted attempt still resumes after the short
+       * retry floor, and a reload in the same session does not start a second run.
        */
       function scheduleLaunchRun() {
-        if (launchTimer !== null || idleTimer !== null || launchSessionMarked()) return
+        if (launchTimer !== null || launchSessionMarked()) return
         const storedState = readStored()
         const now = Date.now()
         const lastAttempt = typeof storedState.lastAttemptAt === 'number' ? storedState.lastAttemptAt : null
@@ -1256,17 +1281,10 @@ window.__ModuleLoader__.load({
           }, attemptWait + 1000)
           return
         }
+        console.log('[auto-update] launch: run scheduled')
         launchTimer = window.setTimeout(() => {
           launchTimer = null
-          idleStartedAt = Date.now()
-          lastActivityAt = idleStartedAt
-          idleActivity = [
-            [document, 'pointerdown'], [document, 'keydown'], [document, 'wheel'],
-            [document, 'touchstart'], [document, 'visibilitychange'],
-          ]
-          for (const [target, type] of idleActivity) target.addEventListener(type, markActivity, true)
-          idleTimer = window.setInterval(checkIdle, 1000)
-          checkIdle()
+          void run('launch').then(startIdleWatch)
         }, LAUNCH_DELAY_MS)
       }
 

@@ -53,13 +53,13 @@ This automatic install is Windows-only: the wrapper is PowerShell over
 platforms the Host half logs that it is not running and the browser half leaves the
 install step to the shell.
 
-The panel's **Check now** runs the same pass at any time. The launch pass waits
-until this window has been idle for 15 seconds (or is in the background), with a
-three-minute cap so a busy user still gets one check; it runs at most once per
-window session, so reloading the panel does not repeat it. An interrupted pass
-(a reload during the run) resumes after 90 seconds. Preferences and the last
-report live in the window's local storage, and two DSH windows cannot run a
-pass at the same time.
+The panel's **Check now** runs the same pass at any time. A launch run fires
+shortly after the page loads, once per window session, so reloading the panel
+does not repeat it. While the app stays open, a long idle stretch (10 minutes
+without input, or 3 minutes in the background) triggers one more check, no
+more often than every 10 minutes. An interrupted pass (a reload during the
+run) resumes after 90 seconds. Preferences and the last report live in the
+window's local storage, and two DSH windows cannot run a pass at the same time.
 
 ## Start at sign-in
 
@@ -148,7 +148,7 @@ an ordinary browser the card says so and only plugins are updated.
 左侧栏「自动更新」页：打开 DSH NEXT 时，先把所有从注册表安装的插件更新到最新兼容版本，
 再更新 DSH NEXT 自身——检查、下载官方安装包、安装并重启。插件逐个安装，行内显示
 「正在核对版本 / 正在移除旧版本 / 正在安装新版本」；被 Host 回滚的失败会写明回滚到的版本。
-「立即检查」可随时手动跑一次；启动后的检查会等当前窗口空闲（15 秒无操作，或切到后台）再执行，最多等三分钟，每个窗口会话只跑一次，刷新页面不会重复；中断的轮次 90 秒后续跑。
+「立即检查」可随时手动跑一次；启动后很快就会自动检查一次，每个窗口会话只跑一次，刷新页面不会重复。之后应用保持打开时，若长时间空闲（10 分钟无操作，或切到后台 3 分钟）会再检查一次，两次间隔至少 10 分钟；中断的轮次 90 秒后续跑。
 
 不动的部分：随安装包自带的官方插件（如 `dshmarket`，由 DSH NEXT 带着走）、本地路径或
 Git 提交安装的插件（列为已跳过）。自动安装仅在 Windows 上生效（包装脚本是 PowerShell + Win32_Process，且它绕过的目录占用是 Windows 特有的），其他平台由桌面端自行安装。应用更新始终走桌面端自带的更新器，本插件不自己下载或
