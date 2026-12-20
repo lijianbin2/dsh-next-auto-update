@@ -101,6 +101,8 @@ window.__ModuleLoader__.load({
         reasonNotFound: 'Not found in the registry',
         reasonNetwork: 'Registry unreachable',
         reasonUnknown: 'Registry check failed',
+        reasonBundleInUse: 'In use by a session — restart DSH NEXT, then check again',
+        reasonIncompatibleVersion: 'The running DSH does not accept this version',
         pluginManagerMissing: 'Plugin management is unavailable in this window.',
         appInstallingSoon: 'Handing version {version} to the installer — DSH NEXT closes briefly…',
         announcementTitle: 'Update notes',
@@ -183,6 +185,8 @@ window.__ModuleLoader__.load({
         reasonNotFound: '注册表中未找到',
         reasonNetwork: '无法连接注册表',
         reasonUnknown: '注册表检查失败',
+        reasonBundleInUse: '正被某个会话占用 —— 重启 DSH NEXT 后再检查',
+        reasonIncompatibleVersion: '当前 DSH 不接受该版本',
         pluginManagerMissing: '当前窗口无法管理插件。',
         appInstallingSoon: '正在把版本 {version} 交给安装器，DSH NEXT 会短暂关闭…',
         announcementTitle: '更新公告',
@@ -790,10 +794,20 @@ window.__ModuleLoader__.load({
             } else if (application === 'restart-required') {
               patchPlugin(bundle.name, { status: 'restart', to: pick.version, step: null })
             } else {
-              const reason = result !== undefined && result !== null && result.result !== undefined && result.result.error !== undefined
-                ? result.result.error.message
-                : application
-              patchPlugin(bundle.name, { status: 'failed', step: null, note: failureText(reason), restoredTo })
+              // The manager's failure object carries `code` and `diagnostic`, not
+              // `message`: reading `message` alone turned every such failure into
+              // "unknown" in the panel.
+              const failure = result !== undefined && result !== null && result.result !== undefined && result.result.error !== undefined
+                ? result.result.error
+                : undefined
+              const code = failure !== undefined && typeof failure.code === 'string' && failure.code !== '' ? failure.code : null
+              patchPlugin(bundle.name, {
+                status: 'failed',
+                step: null,
+                note: failure !== undefined && typeof failure.diagnostic === 'string' ? failure.diagnostic : '',
+                reason: code !== null ? code : typeof application === 'string' ? application : null,
+                restoredTo,
+              })
             }
           } catch (error) {
             patchPlugin(bundle.name, { status: 'failed', step: null, note: failureText(error) })
@@ -1352,6 +1366,8 @@ window.__ModuleLoader__.load({
         'not-found': 'reasonNotFound',
         network: 'reasonNetwork',
         unknown: 'reasonUnknown',
+        'bundle-in-use': 'reasonBundleInUse',
+        'incompatible-version': 'reasonIncompatibleVersion',
       }[row.reason]
       const explanation = reasonKey !== undefined ? t(reasonKey) : row.reason !== null && row.reason !== undefined ? String(row.reason) : ''
       const stepKey = {

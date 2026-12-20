@@ -7,6 +7,13 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闂?no npm publish and no Git tag are involved.
 
+## Unreleased
+
+- **Plugin failure reasons**: the manager reports failures through `error.code` and
+  `error.diagnostic`, with no `message`, so the panel showed every one as "unknown".
+  It now reads the code, explains the common ones (a bundle in use by a session, or
+  a version the running DSH rejects) and keeps the diagnostic when one is supplied.
+
 ## 1.6.0
 - **DSH NEXT update notes**: when the shell offers a newer version, the panel shows
   that version published notes in the app card as plain text, with a link to the
