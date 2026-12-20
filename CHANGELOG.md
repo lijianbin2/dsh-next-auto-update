@@ -7,8 +7,7 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闂?no npm publish and no Git tag are involved.
 
-## Unreleased
-
+## 1.6.1
 - **Launch timing**: removed the six-hour gate. The app now checks shortly after it
   opens, once per window session so a reload does not repeat it. One hour idle
   while it stays open (no input, or in the background) triggers one extra check,
