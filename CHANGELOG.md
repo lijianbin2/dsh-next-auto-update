@@ -9,6 +9,10 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Launch timing**: removed the six-hour gate. After the app opens, the run now waits
+  for an idle moment in this window (15 seconds without input, or the tab in the
+  background), with a three-minute cap, and happens at most once per window session
+  so a reload does not repeat it. The panel's Check now is unchanged.
 - **Plugin failure reasons**: the manager reports failures through `error.code` and
   `error.diagnostic`, with no `message`, so the panel showed every one as "unknown".
   It now reads the code, explains the common ones (a bundle in use by a session, or

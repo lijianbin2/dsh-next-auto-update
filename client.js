@@ -34,12 +34,16 @@ window.__ModuleLoader__.load({
     const STORAGE_KEY = 'dsh-next-auto-update/v1'
     const RELEASES_URL = 'https://github.com/anywhere-labs/dsh-desktop/releases'
 
-    /** A finished launch run suppresses the next ones for this long. */
-    const RUN_INTERVAL_MS = 6 * 60 * 60 * 1000
+    /** One automatic run per window session; a reload must not start a second one. */
+    const LAUNCH_MARK_KEY = 'dsh-next-auto-update/launch-mark'
     /** Two attempts closer than this mean the previous one was interrupted. */
     const RETRY_FLOOR_MS = 90 * 1000
     /** Let the page finish booting (connection, layout) before touching the profile. */
     const LAUNCH_DELAY_MS = 2500
+    /** Without input for this long, the page is idle enough to run the check. */
+    const IDLE_AFTER_MS = 15 * 1000
+    /** Never wait longer than this for idle: a busy user still gets one check. */
+    const IDLE_MAX_WAIT_MS = 3 * 60 * 1000
 
     const DEFAULT_PREFS = {
       plugins: true,
@@ -127,7 +131,7 @@ window.__ModuleLoader__.load({
         prefAutostartSilent: 'Start minimized to the taskbar',
         autostartSilentOn: 'Starts minimized: no window opens, and its taskbar button shows it is running.',
         autostartSilentOff: 'Starts with its window open, like a normal launch.',
-        footer: 'A plugin update applies right away; an app update restarts DSH NEXT. Launch runs happen at most every six hours.',
+        footer: 'A plugin update applies right away; an app update restarts DSH NEXT. A launch check waits until this window is idle, once per session.',
         runManual: 'manual',
         runAuto: 'automatic',
         pluginError: 'Plugin updates could not complete: {reason}',
@@ -211,7 +215,7 @@ window.__ModuleLoader__.load({
         prefAutostartSilent: '开机后最小化到任务栏',
         autostartSilentOn: '启动后不弹窗口，直接最小化在任务栏，任务栏按钮可见。',
         autostartSilentOff: '启动时正常打开窗口。',
-        footer: '插件更新立即生效；应用更新会重启 DSH NEXT。启动运行最多每六小时一次。',
+        footer: '插件更新立即生效；应用更新会重启 DSH NEXT。启动后会在空闲时检查一次；手动检查不受此限制。',
         runManual: '手动',
         runAuto: '自动',
         pluginError: '插件更新未能完成：{reason}',
@@ -484,8 +488,9 @@ window.__ModuleLoader__.load({
       if (report === null || typeof report !== 'object' || report.app === null || typeof report.app !== 'object') return empty
       const stored = { ...empty, ...report.app }
       const settled = stored.phase === 'current' || stored.phase === 'error' || stored.phase === 'manual' || stored.phase === 'unsupported' || stored.phase === 'disabled'
-      const recent = typeof report.finishedAt === 'number' && Date.now() - report.finishedAt < RUN_INTERVAL_MS
-      return { ...stored, phase: settled && recent ? stored.phase : 'idle' }
+      // A settled result stays visible across reloads: there is no time gate any
+      // more, but the launch run itself is limited to once per window session.
+      return { ...stored, phase: settled ? stored.phase : 'idle' }
     }
 
     /**
@@ -513,6 +518,9 @@ window.__ModuleLoader__.load({
       }
       const listeners = new Set()
       let launchTimer = null
+      /** Poll and activity listeners used to find an idle moment for the launch run. */
+      let idleTimer = null
+      let idleActivity = null
       /** Update request id → bundle name, so the Host's step events name a row. */
       const updateRequests = new Map()
       /**
@@ -1141,6 +1149,7 @@ window.__ModuleLoader__.load({
       async function run(reason) {
         if (running) return
         running = true
+        markLaunchSession()
         const startedAt = Date.now()
         if (!(await claimRun(startedAt))) {
           running = false
@@ -1184,20 +1193,60 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** Start the launch run once, after the page has settled. */
+      /**
+       * Remember in this window session that the launch run was claimed. A reload
+       * of the same tab (or a second window opening the panel) must not fire the
+       * check again; restarting DSH NEXT creates a fresh session.
+       */
+      function markLaunchSession() {
+        try { window.sessionStorage.setItem(LAUNCH_MARK_KEY, '1') } catch { }
+      }
+
+      function launchSessionMarked() {
+        try { return window.sessionStorage.getItem(LAUNCH_MARK_KEY) === '1' } catch { return false }
+      }
+
+      /** Stop watching for idle and drop the activity listeners. */
+      function stopIdleWatch() {
+        if (idleTimer !== null) {
+          window.clearInterval(idleTimer)
+          idleTimer = null
+        }
+        if (idleActivity !== null) {
+          for (const [target, type] of idleActivity) target.removeEventListener(type, markActivity, true)
+          idleActivity = null
+        }
+      }
+
+      function markActivity() { lastActivityAt = Date.now() }
+
+      let lastActivityAt = 0
+      let idleStartedAt = 0
+
+      /** Fire the launch run once the page has been idle, or the cap is reached. */
+      function checkIdle() {
+        if (running) { stopIdleWatch(); markLaunchSession(); return }
+        const now = Date.now()
+        const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
+        const quiet = now - lastActivityAt >= IDLE_AFTER_MS
+        const capped = now - idleStartedAt >= IDLE_MAX_WAIT_MS
+        if (!hidden && !quiet && !capped) return
+        stopIdleWatch()
+        markLaunchSession()
+        console.log(`[auto-update] launch: running after ${Math.round((now - idleStartedAt) / 1000)}s (${hidden ? 'hidden' : capped ? 'cap' : 'idle'})`)
+        void run('launch')
+      }
+
+      /**
+       * Schedule one launch run per window session, after the page settles. It
+       * waits for an idle moment instead of refusing to run for six hours; an
+       * interrupted attempt still resumes after the short retry floor.
+       */
       function scheduleLaunchRun() {
-        if (launchTimer !== null) return
+        if (launchTimer !== null || idleTimer !== null || launchSessionMarked()) return
         const storedState = readStored()
         const now = Date.now()
         const lastAttempt = typeof storedState.lastAttemptAt === 'number' ? storedState.lastAttemptAt : null
-        if (typeof state.finishedAt === 'number' && now - state.finishedAt < RUN_INTERVAL_MS) {
-          update({ note: 'skipped-recent' })
-          patchApp({ supported: desktopBridge() !== undefined })
-          console.log('[auto-update] launch: skipped, the last run finished within six hours')
-          return
-        }
-        // An interrupted attempt (a reload during the run) resumes once the floor
-        // has passed instead of being dropped for the whole interval.
         const attemptWait = lastAttempt === null ? 0 : Math.max(0, RETRY_FLOOR_MS - (now - lastAttempt))
         if (attemptWait > 0) {
           console.log(`[auto-update] launch: resuming in ${Math.ceil(attemptWait / 1000)}s after an interrupted run`)
@@ -1207,10 +1256,17 @@ window.__ModuleLoader__.load({
           }, attemptWait + 1000)
           return
         }
-        console.log('[auto-update] launch: run scheduled')
         launchTimer = window.setTimeout(() => {
           launchTimer = null
-          void run('launch')
+          idleStartedAt = Date.now()
+          lastActivityAt = idleStartedAt
+          idleActivity = [
+            [document, 'pointerdown'], [document, 'keydown'], [document, 'wheel'],
+            [document, 'touchstart'], [document, 'visibilitychange'],
+          ]
+          for (const [target, type] of idleActivity) target.addEventListener(type, markActivity, true)
+          idleTimer = window.setInterval(checkIdle, 1000)
+          checkIdle()
         }, LAUNCH_DELAY_MS)
       }
 
@@ -1251,6 +1307,7 @@ window.__ModuleLoader__.load({
             window.clearTimeout(launchTimer)
             launchTimer = null
           }
+          stopIdleWatch()
           listeners.clear()
         },
       }
