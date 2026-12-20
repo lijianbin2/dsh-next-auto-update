@@ -41,11 +41,11 @@ window.__ModuleLoader__.load({
     /** Let the page finish booting (connection, layout) before touching the profile. */
     const LAUNCH_DELAY_MS = 2500
     /** A long quiet stretch during use is worth one extra check. */
-    const IDLE_AFTER_MS = 10 * 60 * 1000
-    /** A hidden tab is a quieter signal, so it needs less time. */
-    const IDLE_HIDDEN_MS = 3 * 60 * 1000
-    /** Smallest gap between two idle checks, so a twitchy pointer cannot spam runs. */
-    const IDLE_MIN_GAP_MS = 10 * 60 * 1000
+    const IDLE_AFTER_MS = 60 * 60 * 1000
+    /** A hidden tab counts as quiet on the same one-hour basis. */
+    const IDLE_HIDDEN_MS = 60 * 60 * 1000
+    /** Smallest gap between two idle checks, so a busy session cannot spam runs. */
+    const IDLE_MIN_GAP_MS = 60 * 60 * 1000
 
     const DEFAULT_PREFS = {
       plugins: true,

@@ -10,10 +10,9 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 ## Unreleased
 
 - **Launch timing**: removed the six-hour gate. The app now checks shortly after it
-  opens, once per window session so a reload does not repeat it. A long idle stretch
-  while it stays open (10 minutes without input, or 3 minutes in the background)
-  triggers one extra check, at most every 10 minutes. The panel's Check now is
-  unchanged.
+  opens, once per window session so a reload does not repeat it. One hour idle
+  while it stays open (no input, or in the background) triggers one extra check,
+  at most once an hour. The panel's Check now is unchanged.
 - **Plugin failure reasons**: the manager reports failures through `error.code` and
   `error.diagnostic`, with no `message`, so the panel showed every one as "unknown".
   It now reads the code, explains the common ones (a bundle in use by a session, or
