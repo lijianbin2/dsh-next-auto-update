@@ -89,7 +89,6 @@ window.__ModuleLoader__.load({
         checkingList: 'Asking the registry…',
         statusChecking: 'Checking',
         statusCurrent: 'Up to date',
-        statusMissing: 'Not installed',
         statusUpdating: 'Updating…',
         statusUpdated: 'Updated',
         statusRestart: 'Updated — restart DSH NEXT to load',
@@ -174,7 +173,6 @@ window.__ModuleLoader__.load({
         checkingList: '正在向注册表查询…',
         statusChecking: '检查中',
         statusCurrent: '已是最新',
-        statusMissing: '未安装',
         statusUpdating: '更新中',
         statusUpdated: '已更新',
         statusRestart: '已更新，重启 DSH NEXT 后加载',
@@ -705,45 +703,6 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** The GitHub repository whose releases publish dshmarket. */
-      const MARKET_REPO = 'dsh-market/dsh-market'
-
-      /**
-       * Read the newest published dshmarket version from its GitHub releases.
-       * The market's own version record can lag or describe the built-in copy;
-       * the repository release is the same source the shell updater uses.
-       * @returns the bare version, or null when GitHub is unavailable.
-       */
-      async function githubMarketVersion() {
-        try {
-          const response = await fetch(`https://api.github.com/repos/${MARKET_REPO}/releases/latest`, {
-            headers: { Accept: 'application/vnd.github+json' },
-            cache: 'no-store',
-          })
-          if (!response.ok) return null
-          const body = await response.json()
-          const version = typeof body.tag_name === 'string' ? body.tag_name.replace(/^v/iu, '') : ''
-          return /^\d+\.\d+\.\d+$/u.test(version) ? version : null
-        } catch {
-          return null
-        }
-      }
-
-      /** Compare dotted numeric versions; positive when left is newer. */
-      function compareVersions(left, right) {
-        const parts = value => String(value).replace(/^v/iu, '').split(/[.+-]/u, 3).map(part => {
-          const number = Number(part)
-          return Number.isSafeInteger(number) ? number : 0
-        })
-        const a = parts(left)
-        const b = parts(right)
-        for (let i = 0; i < 3; i++) {
-          const difference = (a[i] ?? 0) - (b[i] ?? 0)
-          if (difference !== 0) return difference
-        }
-        return 0
-      }
-
       /** Pick the newest installable registry version, honouring the pre-release switch. */
       function pickVersion(list, installed, settings) {
         const allowPrerelease = settings.prerelease === true || isPrerelease(installed)
@@ -793,74 +752,21 @@ window.__ModuleLoader__.load({
           update({ plugins: [], note: failureText(error) })
           return
         }
-        // dshmarket can be removed from the profile by DSH on startup when its
-        // version does not match the running release. Keep just this bundle in the
-        // list through its install target so it can be installed again like any
-        // other plugin. Other official bundles are left to DSH: their install
-        // target is a runtime version, not an installable spec.
         const candidates = bundles.filter(bundle =>
-          bundle.name !== OWN_PACKAGE
-          && ((bundle.installed === true
-              && (bundle.update === 'registry' || bundle.update === 'git'))
-            || bundle.name === 'dshmarket'))
+          bundle.installed === true
+          && bundle.name !== OWN_PACKAGE
+          && (bundle.update === 'registry' || bundle.update === 'git'))
         update({
           plugins: candidates.map(bundle => ({
             name: bundle.name,
             from: typeof bundle.version === 'string' ? bundle.version : null,
             to: null,
-            status: bundle.installed !== true ? 'missing'
-              : bundle.update === 'git' ? 'skipped' : 'checking',
+            status: bundle.update === 'git' ? 'skipped' : 'checking',
             reason: bundle.update === 'git' ? 'git' : null,
             note: null,
           })),
         })
         for (const bundle of candidates) {
-          // Official bundles are not listed by listVersions: DSH supplies their
-          // install spec instead. Update them through the same pluginManager
-          // updateBundle call, passing that spec and the pinned version.
-          if (bundle.name === 'dshmarket') {
-            const target = bundle.installTarget
-            const installed = typeof bundle.version === 'string' ? bundle.version : null
-            const missing = bundle.installed !== true
-            // Prefer the GitHub release version; the Host's install target is a
-            // fallback for when the repository cannot be reached.
-            const released = await githubMarketVersion()
-            const wanted = released !== null ? released
-              : target !== undefined && typeof target.version === 'string' ? target.version : ''
-            if (wanted === ''
-              || (!missing && installed !== null && compareVersions(wanted, installed) <= 0)) {
-              patchPlugin(bundle.name, { status: missing ? 'missing' : 'current', to: installed })
-              continue
-            }
-            // updateBundle rejects an explicit spec for a registry copy: options.spec
-            // is only for Git bundles. Give it the version and let the registry
-            // resolve name@version, exactly as for the other plugins.
-            patchPlugin(bundle.name, { status: 'updating', to: wanted, step: null })
-            const requestId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-              ? crypto.randomUUID()
-              : `official-${Date.now()}`
-            updateRequests.set(requestId, bundle.name)
-            try {
-              const result = remoteValue(await remote.updateBundle(bundle.name, wanted, { requestId }))
-              const application = result !== undefined && result !== null && result.result !== undefined ? result.result.application : undefined
-              if (application === 'applied') patchPlugin(bundle.name, { status: 'updated', to: wanted, step: null })
-              else if (application === 'restart-required') patchPlugin(bundle.name, { status: 'restart', to: wanted, step: null })
-              else {
-                const failure = result !== undefined && result !== null && result.result !== undefined && result.result.error !== undefined ? result.result.error : undefined
-                patchPlugin(bundle.name, {
-                  status: 'failed',
-                  step: null,
-                  note: typeof failure === 'string' ? failure : typeof failure?.code === 'string' ? failure.code : String(application),
-                })
-              }
-            } catch (error) {
-              patchPlugin(bundle.name, { status: 'failed', step: null, note: failureText(error) })
-            } finally {
-              updateRequests.delete(requestId)
-            }
-            persist()
-            continue
-          }
           let list
           try {
             // The generated Remote takes every business argument before its
@@ -1569,7 +1475,6 @@ window.__ModuleLoader__.load({
       const statusKey = {
         checking: 'statusChecking',
         current: 'statusCurrent',
-        missing: 'statusMissing',
         updating: 'statusUpdating',
         updated: 'statusUpdated',
         restart: 'statusRestart',

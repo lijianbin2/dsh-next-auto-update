@@ -9,16 +9,22 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
-- **Plugin updates use the Host plugin manager**: the market API path is removed.
-  Registry dependencies are updated through listVersions and updateBundle; an official
-  bundle dshmarket uses the same updateBundle call with the Host's installTarget spec
-  and the pinned version, since listVersions does not list it; updateBundle is called
-  with only the version, as an explicit spec is rejected for a registry copy. Its target version is read
-  from the newest GitHub release of dsh-market/dsh-market, falling back to the Host's
-  install target when the repository cannot be reached. A dshmarket DSH removed on
-  startup is still listed and reinstalled. Other official bundles are left to DSH: their
-  install target is a runtime version, which is not an installable spec. dshmarket is
-  listed even when no install target is reported, since GitHub supplies the version.
+- **Launch timing**: removed the six-hour gate. The app checks shortly after it opens,
+  once per window session so a reload does not repeat it. One hour idle while it stays
+  open (no input, or in the background) triggers one extra check, at most once an hour.
+  The panel's Check now is unchanged.
+- **Scheduled-task guard**: automatic runs check the schedule Remote first and defer
+  when a task is executing or due within five minutes. A deferred launch retries in a
+  minute instead of waiting for the idle cap.
+- **Plugin failure reasons**: the manager reports failures through `error.code` and
+  `error.diagnostic`, with no `message`, so the panel showed every one as "unknown".
+  It now reads the code and explains the common ones.
+- **Update notes**: when the shell offers a newer version, the panel fetches that
+  version's published notes from the release page and shows them as plain text, with a
+  link to the original. A button loads the installed version's notes on demand.
+- **Idle check**: a long quiet stretch during use triggers one extra check, and rows
+  left in the checking phase settle instead of spinning forever.
+
 ## 1.6.1
 - **Launch timing**: removed the six-hour gate. The app now checks shortly after it
   opens, once per window session so a reload does not repeat it. One hour idle

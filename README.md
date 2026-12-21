@@ -21,8 +21,6 @@ DSH NEXT itself — check, download the signed installer, install, restart.
    patch and accepts the running DSH version, and installs it through the
    `pluginManager` Remote the Plugins page uses — one package at a time, with the
    Host's `checking` / `removing` / `installing` steps shown on the row. A failed
-   An installed official bundle such as `dshmarket` is updated through the same
-   `updateBundle` call with the Host-supplied install target and pinned version.
    replace that the Host rolled back reports the version it restored.
 2. **DSH NEXT.** Inside the desktop window it drives the shell's own updater
    (`window.desktopNext.command`): `check-updates`, then `download-update`, then —
@@ -155,7 +153,7 @@ an ordinary browser the card says so and only plugins are updated.
 「正在核对版本 / 正在移除旧版本 / 正在安装新版本」；被 Host 回滚的失败会写明回滚到的版本。
 「立即检查」可随时手动跑一次；启动后很快就会自动检查一次，每个窗口会话只跑一次，刷新页面不会重复。之后应用保持打开时，若 1 小时无操作（或切到后台 1 小时）会再检查一次，两次间隔至少 1 小时；中断的轮次 90 秒后续跑。每次自动检查前都会先问定时任务：若有任务正在执行，或 5 分钟内即将触发，就推迟这次检查，避免更新插件时把任务正在用的适配器换掉。
 
-优先调用插件市场自身的更新 API（与「点击更新」按钮同一路径），因此包括 dshmarket 在内的市场可更新插件都能自动更新；API 不可用时回退到插件管理器，此时随安装包自带的官方插件、本地路径或 Git 提交安装的插件仍列为跳过。自动安装仅在 Windows 上生效（包装脚本是 PowerShell + Win32_Process，且它绕过的目录占用是 Windows 特有的），其他平台由桌面端自行安装。应用更新始终走桌面端自带的更新器，本插件不自己下载或
+从注册表安装的插件走插件管理器更新；随安装包自带的官方插件、本地路径或 Git 提交安装的插件列为跳过。自动安装仅在 Windows 上生效（包装脚本是 PowerShell + Win32_Process，且它绕过的目录占用是 Windows 特有的），其他平台由桌面端自行安装。应用更新始终走桌面端自带的更新器，本插件不自己下载或
 运行安装包。便携版与 Linux 版没有应用内安装器，会改为打开发布页。
 
 ## License
