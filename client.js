@@ -703,6 +703,21 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /** Compare dotted numeric versions; positive when left is newer. */
+      function compareVersions(left, right) {
+        const parts = value => String(value).replace(/^v/iu, '').split(/[.+-]/u, 3).map(part => {
+          const number = Number(part)
+          return Number.isSafeInteger(number) ? number : 0
+        })
+        const a = parts(left)
+        const b = parts(right)
+        for (let i = 0; i < 3; i++) {
+          const difference = (a[i] ?? 0) - (b[i] ?? 0)
+          if (difference !== 0) return difference
+        }
+        return 0
+      }
+
       /** Pick the newest installable registry version, honouring the pre-release switch. */
       function pickVersion(list, installed, settings) {
         const allowPrerelease = settings.prerelease === true || isPrerelease(installed)
@@ -755,7 +770,8 @@ window.__ModuleLoader__.load({
         const candidates = bundles.filter(bundle =>
           bundle.installed === true
           && bundle.name !== OWN_PACKAGE
-          && (bundle.update === 'registry' || bundle.update === 'git'))
+          && (bundle.update === 'registry' || bundle.update === 'git'
+            || (bundle.official === true && bundle.installTarget !== undefined)))
         update({
           plugins: candidates.map(bundle => ({
             name: bundle.name,
@@ -767,6 +783,45 @@ window.__ModuleLoader__.load({
           })),
         })
         for (const bundle of candidates) {
+          // Official bundles are not listed by listVersions: DSH supplies their
+          // install spec instead. Update them through the same pluginManager
+          // updateBundle call, passing that spec and the pinned version.
+          if (bundle.official === true && bundle.installTarget !== undefined) {
+            const target = bundle.installTarget
+            const installed = typeof bundle.version === 'string' ? bundle.version : null
+            if (typeof target.version !== 'string' || (installed !== null && compareVersions(target.version, installed) <= 0)) {
+              patchPlugin(bundle.name, { status: 'current', to: installed })
+              continue
+            }
+            patchPlugin(bundle.name, { status: 'updating', to: target.version, step: null })
+            const requestId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+              ? crypto.randomUUID()
+              : `official-${Date.now()}`
+            updateRequests.set(requestId, bundle.name)
+            try {
+              const result = remoteValue(await remote.updateBundle(bundle.name, target.version, {
+                spec: target.spec,
+                requestId,
+              }))
+              const application = result !== undefined && result !== null && result.result !== undefined ? result.result.application : undefined
+              if (application === 'applied') patchPlugin(bundle.name, { status: 'updated', to: target.version, step: null })
+              else if (application === 'restart-required') patchPlugin(bundle.name, { status: 'restart', to: target.version, step: null })
+              else {
+                const failure = result !== undefined && result !== null && result.result !== undefined && result.result.error !== undefined ? result.result.error : undefined
+                patchPlugin(bundle.name, {
+                  status: 'failed',
+                  step: null,
+                  note: typeof failure === 'string' ? failure : typeof failure?.code === 'string' ? failure.code : String(application),
+                })
+              }
+            } catch (error) {
+              patchPlugin(bundle.name, { status: 'failed', step: null, note: failureText(error) })
+            } finally {
+              updateRequests.delete(requestId)
+            }
+            persist()
+            continue
+          }
           let list
           try {
             // The generated Remote takes every business argument before its

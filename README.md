@@ -21,6 +21,8 @@ DSH NEXT itself — check, download the signed installer, install, restart.
    patch and accepts the running DSH version, and installs it through the
    `pluginManager` Remote the Plugins page uses — one package at a time, with the
    Host's `checking` / `removing` / `installing` steps shown on the row. A failed
+   An installed official bundle such as `dshmarket` is updated through the same
+   `updateBundle` call with the Host-supplied install target and pinned version.
    replace that the Host rolled back reports the version it restored.
 2. **DSH NEXT.** Inside the desktop window it drives the shell's own updater
    (`window.desktopNext.command`): `check-updates`, then `download-update`, then —
