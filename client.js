@@ -820,8 +820,8 @@ window.__ModuleLoader__.load({
           name: bundle.name,
           from: typeof bundle.version === 'string' ? bundle.version : null,
           to: null,
-          status: bundle.update === 'git' || typeof bundle.update !== 'string' ? 'skipped' : 'checking',
-          reason: bundle.update === 'git' ? 'git' : bundle.update === 'registry' ? 'market' : null,
+          status: bundle.update === 'git' || (typeof bundle.update !== 'string' && bundle.official !== true) ? 'skipped' : 'checking',
+          reason: bundle.update === 'git' ? 'git' : bundle.update === 'registry' || bundle.official === true ? 'market' : null,
           note: null,
         }))
         update({ plugins: rows })

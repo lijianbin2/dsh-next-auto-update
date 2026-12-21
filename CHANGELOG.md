@@ -9,6 +9,8 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Bundled plugin status**: an installed official bundle such as dshmarket is no
+  longer shown as skipped when the market has no update for it; it reports up to date.
 - **Installed version display**: bundled plugins such as dshmarket take their version
   from the Host's installTarget when installed, instead of the built-in copy version;
   the market summary overrides it when the plugin has an available update.
