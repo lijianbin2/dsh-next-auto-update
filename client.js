@@ -832,21 +832,16 @@ window.__ModuleLoader__.load({
               patchPlugin(bundle.name, { status: missing ? 'missing' : 'current', to: installed })
               continue
             }
-            // Pin the npm spec to the released version so updateBundle installs
-            // exactly what GitHub published; the Host target is only a fallback
-            // when no release could be read.
-            const spec = released !== null ? `dshmarket@${released}`
-              : target !== undefined ? target.spec : ''
+            // updateBundle rejects an explicit spec for a registry copy: options.spec
+            // is only for Git bundles. Give it the version and let the registry
+            // resolve name@version, exactly as for the other plugins.
             patchPlugin(bundle.name, { status: 'updating', to: wanted, step: null })
             const requestId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
               ? crypto.randomUUID()
               : `official-${Date.now()}`
             updateRequests.set(requestId, bundle.name)
             try {
-              const result = remoteValue(await remote.updateBundle(bundle.name, wanted, {
-                spec,
-                requestId,
-              }))
+              const result = remoteValue(await remote.updateBundle(bundle.name, wanted, { requestId }))
               const application = result !== undefined && result !== null && result.result !== undefined ? result.result.application : undefined
               if (application === 'applied') patchPlugin(bundle.name, { status: 'updated', to: wanted, step: null })
               else if (application === 'restart-required') patchPlugin(bundle.name, { status: 'restart', to: wanted, step: null })
