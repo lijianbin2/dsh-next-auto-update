@@ -34,18 +34,12 @@ window.__ModuleLoader__.load({
     const STORAGE_KEY = 'dsh-next-auto-update/v1'
     const RELEASES_URL = 'https://github.com/anywhere-labs/dsh-desktop/releases'
 
-    /** One automatic run per window session; a reload must not start a second one. */
-    const LAUNCH_MARK_KEY = 'dsh-next-auto-update/launch-mark'
     /** Two attempts closer than this mean the previous one was interrupted. */
     const RETRY_FLOOR_MS = 90 * 1000
     /** Let the page finish booting (connection, layout) before touching the profile. */
     const LAUNCH_DELAY_MS = 2500
-    /** A long quiet stretch during use is worth one extra check. */
-    const IDLE_AFTER_MS = 60 * 60 * 1000
-    /** A hidden tab counts as quiet on the same one-hour basis. */
-    const IDLE_HIDDEN_MS = 60 * 60 * 1000
-    /** Smallest gap between two idle checks, so a busy session cannot spam runs. */
-    const IDLE_MIN_GAP_MS = 60 * 60 * 1000
+    /** Automatic checks start at midnight and repeat every eight hours. */
+    const CHECK_INTERVAL_MS = 8 * 60 * 60 * 1000
     /** Defer a check this close to a scheduled task firing. */
     const SCHEDULE_GUARD_MS = 5 * 60 * 1000
 
@@ -1378,7 +1372,6 @@ window.__ModuleLoader__.load({
       async function run(reason) {
         if (running) return
         running = true
-        markLaunchSession()
         const startedAt = Date.now()
         if (!(await claimRun(startedAt))) {
           running = false
@@ -1423,44 +1416,19 @@ window.__ModuleLoader__.load({
       }
 
       /**
-       * Remember in this window session that the launch run was claimed. A reload
-       * of the same tab (or a second window opening the panel) must not fire the
-       * check again; restarting DSH NEXT creates a fresh session.
+       * The instant of the newest check point that has already passed, in local
+       * time: midnight, then every eight hours (00:00 / 08:00 / 16:00).
        */
-      function markLaunchSession() {
-        try { window.sessionStorage.setItem(LAUNCH_MARK_KEY, '1') } catch { }
+      function lastCheckPoint(now) {
+        const date = new Date(now)
+        const midnight = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+        return midnight + Math.floor(date.getHours() / 8) * CHECK_INTERVAL_MS
       }
-
-      function launchSessionMarked() {
-        try { return window.sessionStorage.getItem(LAUNCH_MARK_KEY) === '1' } catch { return false }
-      }
-
-      /** Stop watching for idle and drop the activity listeners. */
-      function stopIdleWatch() {
-        if (idleTimer !== null) {
-          window.clearInterval(idleTimer)
-          idleTimer = null
-        }
-        if (idleActivity !== null) {
-          for (const [target, type] of idleActivity) target.removeEventListener(type, markActivity, true)
-          idleActivity = null
-        }
-      }
-
-      function markActivity() { lastActivityAt = Date.now() }
-
-      let lastActivityAt = 0
-      let lastIdleRunAt = 0
-      /** The launch run is marked per session; an idle run is not, but is rate limited. */
-      let idleRunReason = false
 
       /**
        * Check whether a scheduled task is running or about to fire. A task with
-       * `executionActive` has a delivery queued or running in its target Session;
-       * updating plugins at that moment is what produced `bundle-in-use` failures
-       * and a task failing with NO_ADAPTER right after an app restart. Access is
-       * optional: without the schedule Remote, nothing is known and the run
-       * proceeds as before.
+       * execution active has a delivery queued or running in its target Session;
+       * updating plugins at that moment is what produced bundle-in-use failures.
        * @returns true only when an active task is busy or due within the window.
        */
       async function scheduledTaskBusy() {
@@ -1483,83 +1451,45 @@ window.__ModuleLoader__.load({
         return false
       }
 
-      /** Start watching for a long quiet stretch after the launch run has finished. */
-      function startIdleWatch() {
-        stopIdleWatch()
-        lastActivityAt = Date.now()
-        idleActivity = [
-          [document, 'pointerdown'], [document, 'keydown'], [document, 'wheel'],
-          [document, 'touchstart'], [document, 'visibilitychange'],
-        ]
-        for (const [target, type] of idleActivity) target.addEventListener(type, markActivity, true)
-        idleTimer = window.setInterval(checkIdle, 1000)
-      }
-
       /**
-       * After a long idle stretch in an open session, run one extra check. The
-       * launch run itself is immediate; this only catches releases published
-       * while the user kept the app open.
-       */
-      async function checkIdle() {
-        if (running) return
-        if (idleRunReason) return
-        const now = Date.now()
-        if (now - lastIdleRunAt < IDLE_MIN_GAP_MS) return
-        const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
-        const idleFor = now - lastActivityAt
-        if (idleFor < (hidden ? IDLE_HIDDEN_MS : IDLE_AFTER_MS)) return
-        if (await scheduledTaskBusy()) {
-          lastActivityAt = Date.now()
-          return
-        }
-        idleRunReason = true
-        lastIdleRunAt = now
-        stopIdleWatch()
-        console.log(`[auto-update] idle check after ${Math.round(idleFor / 1000)}s (${hidden ? 'hidden' : 'quiet'})`)
-        void run('idle').then(() => {
-          idleRunReason = false
-          if (!state.finishedAt || Date.now() - state.finishedAt > IDLE_MIN_GAP_MS) startIdleWatch()
-        })
-      }
-
-      /**
-       * Run the launch check once the page settles, then watch for an idle moment
-       * during the session. An interrupted attempt still resumes after the short
-       * retry floor, and a reload in the same session does not start a second run.
+       * Schedule the automatic pass at the next 00:00 / 08:00 / 16:00 UTC point.
+       * If that point already passed since the last successful run, run now 鈥?that
+       * covers opening the app after a missed slot. A reload in the same window
+       * session does not repeat it, and an interrupted attempt resumes after 90s.
        */
       function scheduleLaunchRun() {
-        if (launchTimer !== null || launchSessionMarked()) return
-        const storedState = readStored()
+        if (launchTimer !== null) return
+        const stored = readStored()
         const now = Date.now()
-        const lastAttempt = typeof storedState.lastAttemptAt === 'number' ? storedState.lastAttemptAt : null
+        const lastAttempt = typeof stored.lastAttemptAt === 'number' ? stored.lastAttemptAt : null
         const attemptWait = lastAttempt === null ? 0 : Math.max(0, RETRY_FLOOR_MS - (now - lastAttempt))
         if (attemptWait > 0) {
-          console.log(`[auto-update] launch: resuming in ${Math.ceil(attemptWait / 1000)}s after an interrupted run`)
           launchTimer = window.setTimeout(() => {
             launchTimer = null
             scheduleLaunchRun()
           }, attemptWait + 1000)
           return
         }
-        console.log('[auto-update] launch: run scheduled')
+        const point = lastCheckPoint(now)
+        const finished = typeof stored.finishedAt === 'number' ? stored.finishedAt : 0
+        const delay = finished < point ? 0 : point + CHECK_INTERVAL_MS - now
         launchTimer = window.setTimeout(async () => {
           launchTimer = null
-          // A task already running (or due in a few minutes) owns the app: do not
-          // replace its plugins underneath it, and retry shortly after it settles.
           if (await scheduledTaskBusy()) {
-            console.log('[auto-update] launch: deferred, a scheduled task is active or due')
-            // Recheck in a minute rather than waiting for the one-hour idle cap:
-            // a due task settles in a few minutes.
+            console.log('[auto-update] deferred: a scheduled task is active or due')
             launchTimer = window.setTimeout(() => {
               launchTimer = null
               scheduleLaunchRun()
             }, 60 * 1000)
             return
           }
-          void run('launch').then(startIdleWatch)
-        }, LAUNCH_DELAY_MS)
+          console.log(`[auto-update] automatic pass at ${new Date().toISOString()}`)
+          void run('launch').then(() => {
+            launchTimer = null
+            scheduleLaunchRun()
+          })
+        }, delay)
       }
-
       /** Turn one preference on or off. */
       function setPreference(key, value) {
         const nextPrefs = { ...state.prefs, [key]: value }

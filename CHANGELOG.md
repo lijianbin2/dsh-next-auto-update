@@ -9,19 +9,16 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Fixed update schedule**: automatic checks run at 00:00, 08:00 and 16:00 local
+  time. If the app opens after a point that has no completed run, it checks immediately;
+  after each run the next point is scheduled. A task that is running or due within five
+  minutes defers the pass by a minute. The panel's Check now is unchanged.
 - **Plugin updates through the market API**: registry-installed plugins are now
   discovered and updated through the market's versioned same-origin API — capability
   probe, update summary, one operation per package, polled to a terminal state. This is
   the same path the market's own update button uses, including its compatibility,
   agent-drain waiting and rollback. The pluginManager path remains as a fallback when
   the API is absent. dshmarket is excluded: DSH owns it and rejects update attempts.
-- **Launch timing**: removed the six-hour gate. The app checks shortly after it opens,
-  once per window session so a reload does not repeat it. One hour idle while it stays
-  open (no input, or in the background) triggers one extra check, at most once an hour.
-  The panel's Check now is unchanged.
-- **Scheduled-task guard**: automatic runs check the schedule Remote first and defer
-  when a task is executing or due within five minutes. A deferred launch retries in a
-  minute instead of waiting for the idle cap.
 - **Plugin failure reasons**: the manager reports failures through `error.code` and
   `error.diagnostic`, with no `message`, so the panel showed every one as "unknown".
   It now reads the code and explains the common ones.
