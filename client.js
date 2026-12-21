@@ -816,22 +816,14 @@ window.__ModuleLoader__.load({
         if (bundles === undefined) return false
         const candidates = bundles.filter(bundle =>
           bundle.installed === true && bundle.name !== OWN_PACKAGE)
-        const rows = candidates.map(bundle => {
-          // A bundled plugin (dshmarket) reports the installation's own copy in
-          // `version`; its profile version is in `installTarget.version`.
-          const installed = typeof bundle.installTarget?.version === 'string'
-            && bundle.installed === true && bundle.official === true
-            ? bundle.installTarget.version
-            : typeof bundle.version === 'string' ? bundle.version : null
-          return {
-            name: bundle.name,
-            from: installed,
-            to: null,
-            status: bundle.update === 'git' || (typeof bundle.update !== 'string' && bundle.official !== true) ? 'skipped' : 'checking',
-            reason: bundle.update === 'git' ? 'git' : bundle.update === 'registry' ? 'market' : bundle.official === true ? 'market' : null,
-            note: null,
-          }
-        })
+        const rows = candidates.map(bundle => ({
+          name: bundle.name,
+          from: typeof bundle.version === 'string' ? bundle.version : null,
+          to: null,
+          status: bundle.update === 'git' || typeof bundle.update !== 'string' ? 'skipped' : 'checking',
+          reason: bundle.update === 'git' ? 'git' : bundle.update === 'registry' ? 'market' : null,
+          note: null,
+        }))
         update({ plugins: rows })
 
         const caps = await marketApi(MARKET_CAPABILITIES_PATH)
@@ -875,9 +867,20 @@ window.__ModuleLoader__.load({
             note: null,
           })
         }
-        update({ plugins: rows })
-        const updatePath = typeof caps.endpoints?.update === 'string' ? caps.endpoints.update : MARKET_UPDATE_PATH
+        const updatePath = typeof caps.endpoints?.updates === 'string' ? caps.endpoints.updates : MARKET_UPDATE_PATH
         const operationPath = typeof caps.endpoints?.operations === 'string' ? caps.endpoints.operations : MARKET_OPERATION_PATH
+
+        // The market's single-package endpoint returns the version actually
+        // installed in the profile. Ask it for every row: listBundles can report
+        // the copy DSH ships instead, which made dshmarket look like 1.88.3 while
+        // 1.88.7 was installed.
+        await Promise.all(rows.map(async row => {
+          const detail = await marketApi(`${updatePath}?name=${encodeURIComponent(row.name)}`)
+          const installed = detail !== undefined && detail !== null && detail.package !== null
+            && typeof detail.package === 'object' ? detail.package.installedVersion : undefined
+          if (typeof installed === 'string' && installed !== '') row.from = installed
+        }))
+        update({ plugins: rows })
         for (const pkg of packages) {
           const name = pkg.name
           let started
