@@ -775,7 +775,7 @@ window.__ModuleLoader__.load({
         }
         // The market's own update route predates the versioned API and answers
         // without a schema; its `ok` field is still the result we need.
-        if (path === MARKET_LEGACY_UPDATE_PATH && typeof body.ok === 'boolean') {
+        if (path === MARKET_LEGACY_UPDATE_PATH && (typeof body.ok === 'boolean' || typeof body.operationId === 'string')) {
           body.httpStatus = response.status
           return body
         }
