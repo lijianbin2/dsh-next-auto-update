@@ -56,6 +56,12 @@ window.__ModuleLoader__.load({
     const MARKET_OPERATION_PATH = '/dsh-market/api/v1/operations'
     /** The market's own update route; it can restore an absent bundled market. */
     const MARKET_LEGACY_UPDATE_PATH = '/dsh-market/update'
+    /** DSH owns these bundles; a profile copy is removed on the next start. */
+    const DSH_OWNED_BUNDLES = new Set([
+      'dshmarket',
+      'dsh-community-market',
+      '@deepseek-ai/dsh-experimental-plugin-market-bundle',
+    ])
 
     const DEFAULT_PREFS = {
       plugins: true,
@@ -115,6 +121,7 @@ window.__ModuleLoader__.load({
         reasonGit: 'Installed from a Git commit',
         reasonMarket: 'Updated through the plugin market',
         reasonMarketBusy: 'Another market update is running — will retry next time',
+        reasonDshOwned: 'Bundled with DSH NEXT — managed by the desktop app',
         marketUnavailable: 'The plugin market could not start this update',
         marketFailed: 'The plugin market refused this update',
         reasonNotUpdatable: 'Not updatable from a registry',
@@ -203,6 +210,7 @@ window.__ModuleLoader__.load({
         reasonGit: '由 Git 提交安装',
         reasonMarket: '通过插件市场更新',
         reasonMarketBusy: '另有市场更新正在进行 —— 下次检查会重试',
+        reasonDshOwned: '随 DSH NEXT 自带 —— 由桌面应用管理',
         marketUnavailable: '插件市场无法启动这次更新',
         marketFailed: '插件市场拒绝了这次更新',
         reasonNotUpdatable: '无法从注册表更新',
@@ -820,8 +828,9 @@ window.__ModuleLoader__.load({
           name: bundle.name,
           from: typeof bundle.version === 'string' ? bundle.version : null,
           to: null,
-          status: bundle.update === 'git' || typeof bundle.update !== 'string' ? 'skipped' : 'checking',
-          reason: bundle.update === 'git' ? 'git' : bundle.update === 'registry' ? 'market' : null,
+          status: bundle.update === 'git' || typeof bundle.update !== 'string' || DSH_OWNED_BUNDLES.has(bundle.name) ? 'skipped' : 'checking',
+          reason: DSH_OWNED_BUNDLES.has(bundle.name) ? 'dsh-owned'
+            : bundle.update === 'git' ? 'git' : bundle.update === 'registry' ? 'market' : null,
           note: null,
         }))
         update({ plugins: rows })
@@ -839,7 +848,8 @@ window.__ModuleLoader__.load({
         const summary = await marketApi(summaryPath)
         if (summary === undefined || !Array.isArray(summary.packages)) return false
         const packages = summary.packages.filter(pkg =>
-          pkg !== null && typeof pkg === 'object' && typeof pkg.name === 'string' && pkg.name !== '')
+          pkg !== null && typeof pkg === 'object' && typeof pkg.name === 'string' && pkg.name !== ''
+          && !DSH_OWNED_BUNDLES.has(pkg.name))
 
         // Rows not in the market summary are current (or not updatable here).
         for (const row of rows) {
@@ -1747,6 +1757,7 @@ window.__ModuleLoader__.load({
         git: 'reasonGit',
         market: 'reasonMarket',
         'market-busy': 'reasonMarketBusy',
+        'dsh-owned': 'reasonDshOwned',
         'not-updatable': 'reasonNotUpdatable',
         'not-found': 'reasonNotFound',
         network: 'reasonNetwork',

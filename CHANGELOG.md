@@ -9,6 +9,10 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **DSH-owned bundles skipped**: dshmarket and the other Desktop-owned market bundles
+  are no longer updated through the plugin manager path. DSH removes a profile copy of
+  them on the next start, so repeatedly installing a newer version only churned the
+  profile; they stay listed as skipped with an explanation.
 - **Market operation busy**: when the market reports another update already running,
   affected rows are marked as deferred with a clear reason instead of as failures; the
   next check retries them. Rows left in the checking phase at the end of a pass settle
