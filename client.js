@@ -802,7 +802,7 @@ window.__ModuleLoader__.load({
           bundle.name !== OWN_PACKAGE
           && ((bundle.installed === true
               && (bundle.update === 'registry' || bundle.update === 'git'))
-            || (bundle.name === 'dshmarket' && bundle.installTarget !== undefined)))
+            || bundle.name === 'dshmarket'))
         update({
           plugins: candidates.map(bundle => ({
             name: bundle.name,
@@ -818,7 +818,7 @@ window.__ModuleLoader__.load({
           // Official bundles are not listed by listVersions: DSH supplies their
           // install spec instead. Update them through the same pluginManager
           // updateBundle call, passing that spec and the pinned version.
-          if (bundle.name === 'dshmarket' && bundle.installTarget !== undefined) {
+          if (bundle.name === 'dshmarket') {
             const target = bundle.installTarget
             const installed = typeof bundle.version === 'string' ? bundle.version : null
             const missing = bundle.installed !== true
@@ -826,7 +826,7 @@ window.__ModuleLoader__.load({
             // fallback for when the repository cannot be reached.
             const released = await githubMarketVersion()
             const wanted = released !== null ? released
-              : typeof target.version === 'string' ? target.version : ''
+              : target !== undefined && typeof target.version === 'string' ? target.version : ''
             if (wanted === ''
               || (!missing && installed !== null && compareVersions(wanted, installed) <= 0)) {
               patchPlugin(bundle.name, { status: missing ? 'missing' : 'current', to: installed })
@@ -835,7 +835,8 @@ window.__ModuleLoader__.load({
             // Pin the npm spec to the released version so updateBundle installs
             // exactly what GitHub published; the Host target is only a fallback
             // when no release could be read.
-            const spec = released !== null ? `dshmarket@${released}` : target.spec
+            const spec = released !== null ? `dshmarket@${released}`
+              : target !== undefined ? target.spec : ''
             patchPlugin(bundle.name, { status: 'updating', to: wanted, step: null })
             const requestId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
               ? crypto.randomUUID()

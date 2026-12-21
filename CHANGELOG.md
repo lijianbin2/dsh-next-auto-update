@@ -16,7 +16,8 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
   from the newest GitHub release of dsh-market/dsh-market, falling back to the Host's
   install target when the repository cannot be reached. A dshmarket DSH removed on
   startup is still listed and reinstalled. Other official bundles are left to DSH: their
-  install target is a runtime version, which is not an installable spec.
+  install target is a runtime version, which is not an installable spec. dshmarket is
+  listed even when no install target is reported, since GitHub supplies the version.
 ## 1.6.1
 - **Launch timing**: removed the six-hour gate. The app now checks shortly after it
   opens, once per window session so a reload does not repeat it. One hour idle
