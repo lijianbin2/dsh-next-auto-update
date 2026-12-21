@@ -848,18 +848,22 @@ window.__ModuleLoader__.load({
                 ...(typeof pkg.latestVersion === 'string' ? { eligibleVersion: pkg.latestVersion } : {}),
               }),
             })
-            if (legacy === undefined || legacy.ok !== true) {
+            const legacyId = legacy !== undefined && typeof legacy.operationId === 'string' ? legacy.operationId : ''
+            if (legacy === undefined || (legacy.ok !== true && legacyId === '')) {
               const reason = legacy !== undefined && typeof legacy.error === 'string' && legacy.error !== ''
                 ? legacy.error
                 : t('marketUnavailable')
               patchPlugin(name, { status: 'failed', step: null, note: reason })
               continue
             }
-            // The legacy route starts the operation in the market UI; the v1
-            // operation record can still be polled by name below when present.
-            patchPlugin(name, { status: 'updated', to: pkg.latestVersion ?? null, step: null })
-            persist()
-            continue
+            if (legacyId === '') {
+              patchPlugin(name, { status: 'updated', to: pkg.latestVersion ?? null, step: null })
+              persist()
+              continue
+            }
+            // A 202 answer names an operation; the market's operation record is
+            // shared between the legacy route and the versioned endpoint.
+            started = { ok: true, operationId: legacyId }
           }
           const operationId = typeof started.operationId === 'string' ? started.operationId : ''
           if (started.ok === true && operationId === '') {
