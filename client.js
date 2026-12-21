@@ -747,6 +747,18 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /** Read the installed bundles through the shared compatibility helper. */
+      async function marketBundles() {
+        const remote = ctx.remote === undefined ? undefined : ctx.remote.pluginManager
+        if (remote === undefined) return undefined
+        try {
+          const listed = await listBundlesCompat(remote)
+          return Array.isArray(listed) ? listed : undefined
+        } catch {
+          return undefined
+        }
+      }
+
       /**
        * Call the plugin market's versioned same-origin update API. The page runs
        * inside the DSH shell, so a relative fetch carries the host's own session
@@ -795,6 +807,23 @@ window.__ModuleLoader__.load({
        * @returns true when the API handled the pass, false to use the Remote path.
        */
       async function updatePluginsViaMarket() {
+        // The panel lists every installed plugin, not only the ones the market
+        // can update: that keeps current, Git and local bundles visible. Build
+        // the rows from the profile first, then mark the updatable ones.
+        const bundles = await marketBundles()
+        if (bundles === undefined) return false
+        const candidates = bundles.filter(bundle =>
+          bundle.installed === true && bundle.name !== OWN_PACKAGE)
+        const rows = candidates.map(bundle => ({
+          name: bundle.name,
+          from: typeof bundle.version === 'string' ? bundle.version : null,
+          to: null,
+          status: bundle.update === 'git' || typeof bundle.update !== 'string' ? 'skipped' : 'checking',
+          reason: bundle.update === 'git' ? 'git' : bundle.update === 'registry' ? 'market' : null,
+          note: null,
+        }))
+        update({ plugins: rows })
+
         const caps = await marketApi(MARKET_CAPABILITIES_PATH)
         if (caps === undefined || caps.features === null || typeof caps.features !== 'object') return false
         if (caps.features.updatesSummary !== true || caps.features.update !== true) return false
@@ -809,16 +838,27 @@ window.__ModuleLoader__.load({
         if (summary === undefined || !Array.isArray(summary.packages)) return false
         const packages = summary.packages.filter(pkg =>
           pkg !== null && typeof pkg === 'object' && typeof pkg.name === 'string' && pkg.name !== '')
-        update({
-          plugins: packages.map(pkg => ({
+
+        // Rows not in the market summary are current (or not updatable here).
+        for (const row of rows) {
+          if (packages.some(pkg => pkg.name === row.name)) continue
+          if (row.status !== 'skipped') patchPlugin(row.name, { status: 'current', to: row.from })
+        }
+
+        // A market-updateable bundle need not already be in the profile: the
+        // market itself (dshmarket) is the common example. Add those rows too.
+        for (const pkg of packages) {
+          if (rows.some(row => row.name === pkg.name)) continue
+          rows.push({
             name: pkg.name,
             from: typeof pkg.installedVersion === 'string' ? pkg.installedVersion : null,
             to: typeof pkg.latestVersion === 'string' ? pkg.latestVersion : null,
             status: 'checking',
             reason: 'market',
             note: null,
-          })),
-        })
+          })
+        }
+        update({ plugins: rows })
         const updatePath = typeof caps.endpoints?.update === 'string' ? caps.endpoints.update : MARKET_UPDATE_PATH
         const operationPath = typeof caps.endpoints?.operations === 'string' ? caps.endpoints.operations : MARKET_OPERATION_PATH
         for (const pkg of packages) {

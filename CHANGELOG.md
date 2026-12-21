@@ -9,6 +9,10 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Installed list**: the market API path now lists every installed plugin from the
+  profile, not just the packages the market can update. Current registry plugins stay
+  visible as up to date, and local or Git installs stay listed as skipped; the market
+  summary only marks which rows have an update.
 - **Market update API**: the plugin update pass now uses the market's public v1 API
   first — capability probe, summary, one update operation per package, polled to a
   terminal state — so the market's own button path updates dshmarket and every
