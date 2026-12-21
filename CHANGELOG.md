@@ -9,6 +9,10 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Market operation busy**: when the market reports another update already running,
+  affected rows are marked as deferred with a clear reason instead of as failures; the
+  next check retries them. Rows left in the checking phase at the end of a pass settle
+  to current so the panel never shows an endless spinner.
 - **Installed list**: the market API path now lists every installed plugin from the
   profile, not just the packages the market can update. Current registry plugins stay
   visible as up to date, and local or Git installs stay listed as skipped; the market

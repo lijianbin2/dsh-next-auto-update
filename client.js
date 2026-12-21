@@ -114,6 +114,7 @@ window.__ModuleLoader__.load({
         appLockHint: 'If the installer reports that it cannot replace the folder, quit DSH NEXT and any program holding DSH NEXT.exe open — a browser-extension host, an Explorer window — then retry.',
         reasonGit: 'Installed from a Git commit',
         reasonMarket: 'Updated through the plugin market',
+        reasonMarketBusy: 'Another market update is running — will retry next time',
         marketUnavailable: 'The plugin market could not start this update',
         marketFailed: 'The plugin market refused this update',
         reasonNotUpdatable: 'Not updatable from a registry',
@@ -201,6 +202,7 @@ window.__ModuleLoader__.load({
         appLockHint: '安装器提示无法替换目录时，先退出 DSH NEXT，以及那些占用 DSH NEXT.exe 的程序（浏览器扩展宿主、资源管理器窗口），再重试。',
         reasonGit: '由 Git 提交安装',
         reasonMarket: '通过插件市场更新',
+        reasonMarketBusy: '另有市场更新正在进行 —— 下次检查会重试',
         marketUnavailable: '插件市场无法启动这次更新',
         marketFailed: '插件市场拒绝了这次更新',
         reasonNotUpdatable: '无法从注册表更新',
@@ -878,6 +880,15 @@ window.__ModuleLoader__.load({
             patchPlugin(name, { status: 'failed', step: null, note: t('marketUnavailable') })
             continue
           }
+          // Another operation (possibly the one an earlier pass queued) owns the
+          // market. Do not mark this package failed: say why and let the next run
+          // pick it up once that operation settles.
+          const busy = started.failure !== undefined && typeof started.failure === 'object'
+            && started.failure.code === 'OPERATION_BUSY'
+          if (busy) {
+            patchPlugin(name, { status: 'skipped', reason: 'market-busy', step: null })
+            continue
+          }
           // The v1 API refuses a market plugin that is absent from the profile,
           // but the market's own button uses the legacy route, which falls back to
           // the market's own version for dshmarket. Use that exact path with the
@@ -970,6 +981,12 @@ window.__ModuleLoader__.load({
             await delay(1500)
           }
           persist()
+        }
+        // A row still in "checking" had no operation of its own (the market
+        // summary listed it but nothing needed starting); settle it so the
+        // panel never shows an endless spinner.
+        for (const row of state.plugins) {
+          if (row.status === 'checking') patchPlugin(row.name, { status: 'current', to: row.from })
         }
         return true
       }
@@ -1729,6 +1746,7 @@ window.__ModuleLoader__.load({
       const reasonKey = {
         git: 'reasonGit',
         market: 'reasonMarket',
+        'market-busy': 'reasonMarketBusy',
         'not-updatable': 'reasonNotUpdatable',
         'not-found': 'reasonNotFound',
         network: 'reasonNetwork',
