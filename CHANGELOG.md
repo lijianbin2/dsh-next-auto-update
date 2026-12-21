@@ -9,10 +9,9 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
-- **Installed version display**: the market summary's installed version wins over
-  the built-in version a bundled plugin reports through listBundles, so dshmarket shows
-  the version actually installed in the profile instead of DSH's own copy.
-
+- **Installed version display**: bundled plugins such as dshmarket take their version
+  from the Host's installTarget when installed, instead of the built-in copy version;
+  the market summary overrides it when the plugin has an available update.
 - **Market operation busy**: when the market reports another update already running,
   affected rows are marked as deferred with a clear reason instead of as failures; the
   next check retries them. Rows left in the checking phase at the end of a pass settle

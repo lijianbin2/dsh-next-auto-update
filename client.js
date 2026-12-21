@@ -816,14 +816,22 @@ window.__ModuleLoader__.load({
         if (bundles === undefined) return false
         const candidates = bundles.filter(bundle =>
           bundle.installed === true && bundle.name !== OWN_PACKAGE)
-        const rows = candidates.map(bundle => ({
-          name: bundle.name,
-          from: typeof bundle.version === 'string' ? bundle.version : null,
-          to: null,
-          status: bundle.update === 'git' || typeof bundle.update !== 'string' ? 'skipped' : 'checking',
-          reason: bundle.update === 'git' ? 'git' : bundle.update === 'registry' ? 'market' : null,
-          note: null,
-        }))
+        const rows = candidates.map(bundle => {
+          // A bundled plugin (dshmarket) reports the installation's own copy in
+          // `version`; its profile version is in `installTarget.version`.
+          const installed = typeof bundle.installTarget?.version === 'string'
+            && bundle.installed === true && bundle.official === true
+            ? bundle.installTarget.version
+            : typeof bundle.version === 'string' ? bundle.version : null
+          return {
+            name: bundle.name,
+            from: installed,
+            to: null,
+            status: bundle.update === 'git' || (typeof bundle.update !== 'string' && bundle.official !== true) ? 'skipped' : 'checking',
+            reason: bundle.update === 'git' ? 'git' : bundle.update === 'registry' ? 'market' : bundle.official === true ? 'market' : null,
+            note: null,
+          }
+        })
         update({ plugins: rows })
 
         const caps = await marketApi(MARKET_CAPABILITIES_PATH)
@@ -839,8 +847,7 @@ window.__ModuleLoader__.load({
         const summary = await marketApi(summaryPath)
         if (summary === undefined || !Array.isArray(summary.packages)) return false
         const packages = summary.packages.filter(pkg =>
-          pkg !== null && typeof pkg === 'object' && typeof pkg.name === 'string' && pkg.name !== ''
-          )
+          pkg !== null && typeof pkg === 'object' && typeof pkg.name === 'string' && pkg.name !== '')
 
         // Rows not in the market summary are current (or not updatable here).
         for (const row of rows) {
