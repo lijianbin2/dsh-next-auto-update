@@ -12,7 +12,9 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 - **Plugin updates use the Host plugin manager**: the market API path is removed.
   Registry dependencies are updated through listVersions and updateBundle; an official
   bundle dshmarket uses the same updateBundle call with the Host's installTarget spec
-  and pinned version, since listVersions does not list it. A dshmarket DSH removed on
+  and pinned version, since listVersions does not list it. Its target version is read
+  from the newest GitHub release of dsh-market/dsh-market, falling back to the Host's
+  install target when the repository cannot be reached. A dshmarket DSH removed on
   startup is still listed and reinstalled. Other official bundles are left to DSH: their
   install target is a runtime version, which is not an installable spec.
 ## 1.6.1

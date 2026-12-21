@@ -705,6 +705,30 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /** The GitHub repository whose releases publish dshmarket. */
+      const MARKET_REPO = 'dsh-market/dsh-market'
+
+      /**
+       * Read the newest published dshmarket version from its GitHub releases.
+       * The market's own version record can lag or describe the built-in copy;
+       * the repository release is the same source the shell updater uses.
+       * @returns the bare version, or null when GitHub is unavailable.
+       */
+      async function githubMarketVersion() {
+        try {
+          const response = await fetch(`https://api.github.com/repos/${MARKET_REPO}/releases/latest`, {
+            headers: { Accept: 'application/vnd.github+json' },
+            cache: 'no-store',
+          })
+          if (!response.ok) return null
+          const body = await response.json()
+          const version = typeof body.tag_name === 'string' ? body.tag_name.replace(/^v/iu, '') : ''
+          return /^\d+\.\d+\.\d+$/u.test(version) ? version : null
+        } catch {
+          return null
+        }
+      }
+
       /** Compare dotted numeric versions; positive when left is newer. */
       function compareVersions(left, right) {
         const parts = value => String(value).replace(/^v/iu, '').split(/[.+-]/u, 3).map(part => {
@@ -798,24 +822,33 @@ window.__ModuleLoader__.load({
             const target = bundle.installTarget
             const installed = typeof bundle.version === 'string' ? bundle.version : null
             const missing = bundle.installed !== true
-            if (typeof target.version !== 'string'
-              || (!missing && installed !== null && compareVersions(target.version, installed) <= 0)) {
+            // Prefer the GitHub release version; the Host's install target is a
+            // fallback for when the repository cannot be reached.
+            const released = await githubMarketVersion()
+            const wanted = released !== null ? released
+              : typeof target.version === 'string' ? target.version : ''
+            if (wanted === ''
+              || (!missing && installed !== null && compareVersions(wanted, installed) <= 0)) {
               patchPlugin(bundle.name, { status: missing ? 'missing' : 'current', to: installed })
               continue
             }
-            patchPlugin(bundle.name, { status: 'updating', to: target.version, step: null })
+            // Pin the npm spec to the released version so updateBundle installs
+            // exactly what GitHub published; the Host target is only a fallback
+            // when no release could be read.
+            const spec = released !== null ? `dshmarket@${released}` : target.spec
+            patchPlugin(bundle.name, { status: 'updating', to: wanted, step: null })
             const requestId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
               ? crypto.randomUUID()
               : `official-${Date.now()}`
             updateRequests.set(requestId, bundle.name)
             try {
-              const result = remoteValue(await remote.updateBundle(bundle.name, target.version, {
-                spec: target.spec,
+              const result = remoteValue(await remote.updateBundle(bundle.name, wanted, {
+                spec,
                 requestId,
               }))
               const application = result !== undefined && result !== null && result.result !== undefined ? result.result.application : undefined
-              if (application === 'applied') patchPlugin(bundle.name, { status: 'updated', to: target.version, step: null })
-              else if (application === 'restart-required') patchPlugin(bundle.name, { status: 'restart', to: target.version, step: null })
+              if (application === 'applied') patchPlugin(bundle.name, { status: 'updated', to: wanted, step: null })
+              else if (application === 'restart-required') patchPlugin(bundle.name, { status: 'restart', to: wanted, step: null })
               else {
                 const failure = result !== undefined && result !== null && result.result !== undefined && result.result.error !== undefined ? result.result.error : undefined
                 patchPlugin(bundle.name, {
