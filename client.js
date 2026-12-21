@@ -40,8 +40,6 @@ window.__ModuleLoader__.load({
     const LAUNCH_DELAY_MS = 2500
     /** Automatic checks start at midnight and repeat every eight hours. */
     const CHECK_INTERVAL_MS = 8 * 60 * 60 * 1000
-    /** Defer a check this close to a scheduled task firing. */
-    const SCHEDULE_GUARD_MS = 5 * 60 * 1000
 
     /** The plugin market's public update API (version 1). */
     const MARKET_API_SCHEMA = 'dsh-market/update-api/v1'
@@ -1426,36 +1424,10 @@ window.__ModuleLoader__.load({
       }
 
       /**
-       * Check whether a scheduled task is running or about to fire. A task with
-       * execution active has a delivery queued or running in its target Session;
-       * updating plugins at that moment is what produced bundle-in-use failures.
-       * @returns true only when an active task is busy or due within the window.
-       */
-      async function scheduledTaskBusy() {
-        const schedule = ctx.remote === undefined ? undefined : ctx.remote.schedule
-        if (schedule === undefined || typeof schedule.list !== 'function') return false
-        let answer
-        try {
-          answer = remoteValue(await schedule.list({ active: true, limit: 500 }))
-        } catch {
-          return false
-        }
-        if (answer === null || typeof answer !== 'object' || !Array.isArray(answer.items)) return false
-        const now = Date.now()
-        for (const task of answer.items) {
-          if (task === null || typeof task !== 'object' || task.status !== 'active') continue
-          if (task.executionActive === true) return true
-          const due = typeof task.scheduledAt === 'string' ? Date.parse(task.scheduledAt) : NaN
-          if (Number.isFinite(due) && due - now >= 0 && due - now <= SCHEDULE_GUARD_MS) return true
-        }
-        return false
-      }
-
-      /**
-       * Schedule the automatic pass at the next 00:00 / 08:00 / 16:00 UTC point.
-       * If that point already passed since the last successful run, run now 鈥?that
-       * covers opening the app after a missed slot. A reload in the same window
-       * session does not repeat it, and an interrupted attempt resumes after 90s.
+       * Schedule the automatic pass at the next local 00:00 / 08:00 / 16:00 point.
+       * If that point already passed since the last successful run, run now — that
+       * covers opening the app after a missed slot. An interrupted attempt resumes
+       * after 90s, and each completed pass schedules the next point.
        */
       function scheduleLaunchRun() {
         if (launchTimer !== null) return
@@ -1473,16 +1445,8 @@ window.__ModuleLoader__.load({
         const point = lastCheckPoint(now)
         const finished = typeof stored.finishedAt === 'number' ? stored.finishedAt : 0
         const delay = finished < point ? 0 : point + CHECK_INTERVAL_MS - now
-        launchTimer = window.setTimeout(async () => {
+        launchTimer = window.setTimeout(() => {
           launchTimer = null
-          if (await scheduledTaskBusy()) {
-            console.log('[auto-update] deferred: a scheduled task is active or due')
-            launchTimer = window.setTimeout(() => {
-              launchTimer = null
-              scheduleLaunchRun()
-            }, 60 * 1000)
-            return
-          }
           console.log(`[auto-update] automatic pass at ${new Date().toISOString()}`)
           void run('launch').then(() => {
             launchTimer = null

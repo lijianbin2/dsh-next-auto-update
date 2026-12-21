@@ -11,8 +11,7 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 - **Fixed update schedule**: automatic checks run at 00:00, 08:00 and 16:00 local
   time. If the app opens after a point that has no completed run, it checks immediately;
-  after each run the next point is scheduled. A task that is running or due within five
-  minutes defers the pass by a minute. The panel's Check now is unchanged.
+  after each run the next point is scheduled. The panel's Check now is unchanged.
 - **Plugin updates through the market API**: registry-installed plugins are now
   discovered and updated through the market's versioned same-origin API — capability
   probe, update summary, one operation per package, polled to a terminal state. This is
