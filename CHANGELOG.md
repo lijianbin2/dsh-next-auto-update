@@ -7,6 +7,12 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闂?no npm publish and no Git tag are involved.
 
+## Unreleased
+
+- **Installed version display**: the market summary's installed version wins over
+  the built-in version a bundled plugin reports through listBundles, so dshmarket shows
+  the version actually installed in the profile instead of DSH's own copy.
+
 - **Market operation busy**: when the market reports another update already running,
   affected rows are marked as deferred with a clear reason instead of as failures; the
   next check retries them. Rows left in the checking phase at the end of a pass settle
