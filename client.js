@@ -54,6 +54,8 @@ window.__ModuleLoader__.load({
     const MARKET_SUMMARY_PATH = '/dsh-market/api/v1/updates/summary'
     const MARKET_UPDATE_PATH = '/dsh-market/api/v1/updates'
     const MARKET_OPERATION_PATH = '/dsh-market/api/v1/operations'
+    /** The market's own update route; it can restore an absent bundled market. */
+    const MARKET_LEGACY_UPDATE_PATH = '/dsh-market/update'
 
     const DEFAULT_PREFS = {
       plugins: true,
@@ -764,11 +766,19 @@ window.__ModuleLoader__.load({
           return undefined
         }
         const body = await response.json().catch(() => undefined)
-        if (body !== undefined && body !== null && typeof body === 'object'
-          && body.schema === MARKET_API_SCHEMA) return body
-        // An API error still carries the schema and a stable failure code; the
-        // caller needs that to decide whether a restore can help.
-        if (response.status === 401 || response.status === 403 || response.status === 404) return undefined
+        if (body === undefined || body === null || typeof body !== 'object') return undefined
+        if (body.schema === MARKET_API_SCHEMA) {
+          // Keep the HTTP status on the response object: a 404 with a stable
+          // failure code is how the API says a bundled plugin is not installed.
+          body.httpStatus = response.status
+          return body
+        }
+        // The market's own update route predates the versioned API and answers
+        // without a schema; its `ok` field is still the result we need.
+        if (path === MARKET_LEGACY_UPDATE_PATH && typeof body.ok === 'boolean') {
+          body.httpStatus = response.status
+          return body
+        }
         return undefined
       }
 
@@ -819,24 +829,37 @@ window.__ModuleLoader__.load({
             patchPlugin(name, { status: 'failed', step: null, note: t('marketUnavailable') })
             continue
           }
-          // A bundled market plugin (dshmarket) can be absent from the profile:
-          // DSH removes it when its version matched another runtime. The market
-          // button restores it first; do the same when the API says it is absent.
+          // The v1 API refuses a market plugin that is absent from the profile,
+          // but the market's own button uses the legacy route, which falls back to
+          // the market's own version for dshmarket. Use that exact path with the
+          // eligible version when the v1 API says the plugin is not installed.
           const startFailure = started.failure !== undefined && typeof started.failure === 'object'
             ? started.failure
             : undefined
-          const notInstalled = started.status === 404
+          const notInstalled = started.status === 404 || started.httpStatus === 404
             || (startFailure !== undefined && startFailure.code === 'PLUGIN_NOT_INSTALLED')
+            || (typeof started.error === 'string' && started.error.includes('not installed'))
           if (notInstalled && started.ok !== true) {
-            started = await marketApi(updatePath, {
+            const legacy = await marketApi(MARKET_LEGACY_UPDATE_PATH, {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ packageName: name, restore: true }),
+              body: JSON.stringify({
+                name,
+                ...(typeof pkg.latestVersion === 'string' ? { eligibleVersion: pkg.latestVersion } : {}),
+              }),
             })
-            if (started === undefined) {
-              patchPlugin(name, { status: 'failed', step: null, note: t('marketUnavailable') })
+            if (legacy === undefined || legacy.ok !== true) {
+              const reason = legacy !== undefined && typeof legacy.error === 'string' && legacy.error !== ''
+                ? legacy.error
+                : t('marketUnavailable')
+              patchPlugin(name, { status: 'failed', step: null, note: reason })
               continue
             }
+            // The legacy route starts the operation in the market UI; the v1
+            // operation record can still be polled by name below when present.
+            patchPlugin(name, { status: 'updated', to: pkg.latestVersion ?? null, step: null })
+            persist()
+            continue
           }
           const operationId = typeof started.operationId === 'string' ? started.operationId : ''
           if (started.ok === true && operationId === '') {
