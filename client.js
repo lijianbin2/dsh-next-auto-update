@@ -89,6 +89,7 @@ window.__ModuleLoader__.load({
         checkingList: 'Asking the registry…',
         statusChecking: 'Checking',
         statusCurrent: 'Up to date',
+        statusMissing: 'Not installed',
         statusUpdating: 'Updating…',
         statusUpdated: 'Updated',
         statusRestart: 'Updated — restart DSH NEXT to load',
@@ -173,6 +174,7 @@ window.__ModuleLoader__.load({
         checkingList: '正在向注册表查询…',
         statusChecking: '检查中',
         statusCurrent: '已是最新',
+        statusMissing: '未安装',
         statusUpdating: '更新中',
         statusUpdated: '已更新',
         statusRestart: '已更新，重启 DSH NEXT 后加载',
@@ -767,17 +769,22 @@ window.__ModuleLoader__.load({
           update({ plugins: [], note: failureText(error) })
           return
         }
+        // An official bundle such as dshmarket can be removed from the profile by
+        // DSH on startup when its version does not match the running release. Keep
+        // it in the list through its install target so it can be installed again
+        // like any other plugin instead of silently disappearing from the panel.
         const candidates = bundles.filter(bundle =>
-          bundle.installed === true
-          && bundle.name !== OWN_PACKAGE
-          && (bundle.update === 'registry' || bundle.update === 'git'
+          bundle.name !== OWN_PACKAGE
+          && ((bundle.installed === true
+              && (bundle.update === 'registry' || bundle.update === 'git'))
             || (bundle.official === true && bundle.installTarget !== undefined)))
         update({
           plugins: candidates.map(bundle => ({
             name: bundle.name,
             from: typeof bundle.version === 'string' ? bundle.version : null,
             to: null,
-            status: bundle.update === 'git' ? 'skipped' : 'checking',
+            status: bundle.installed !== true ? 'missing'
+              : bundle.update === 'git' ? 'skipped' : 'checking',
             reason: bundle.update === 'git' ? 'git' : null,
             note: null,
           })),
@@ -789,8 +796,10 @@ window.__ModuleLoader__.load({
           if (bundle.official === true && bundle.installTarget !== undefined) {
             const target = bundle.installTarget
             const installed = typeof bundle.version === 'string' ? bundle.version : null
-            if (typeof target.version !== 'string' || (installed !== null && compareVersions(target.version, installed) <= 0)) {
-              patchPlugin(bundle.name, { status: 'current', to: installed })
+            const missing = bundle.installed !== true
+            if (typeof target.version !== 'string'
+              || (!missing && installed !== null && compareVersions(target.version, installed) <= 0)) {
+              patchPlugin(bundle.name, { status: missing ? 'missing' : 'current', to: installed })
               continue
             }
             patchPlugin(bundle.name, { status: 'updating', to: target.version, step: null })
@@ -1530,6 +1539,7 @@ window.__ModuleLoader__.load({
       const statusKey = {
         checking: 'statusChecking',
         current: 'statusCurrent',
+        missing: 'statusMissing',
         updating: 'statusUpdating',
         updated: 'statusUpdated',
         restart: 'statusRestart',

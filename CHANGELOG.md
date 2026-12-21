@@ -10,9 +10,10 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 ## Unreleased
 
 - **Plugin updates use the Host plugin manager**: the market API path is removed.
-  Registry dependencies are updated through listVersions and updateBundle; an installed
-  official bundle such as dshmarket is updated through the same updateBundle call using
-  the Host's installTarget spec and pinned version, since listVersions does not list it.
+  Registry dependencies are updated through listVersions and updateBundle; an official
+  bundle such as dshmarket uses the same updateBundle call with the Host's installTarget
+  spec and pinned version, since listVersions does not list it. A bundle DSH removed on
+  startup is still listed and reinstalled instead of disappearing from the panel.
 ## 1.6.1
 - **Launch timing**: removed the six-hour gate. The app now checks shortly after it
   opens, once per window session so a reload does not repeat it. One hour idle
