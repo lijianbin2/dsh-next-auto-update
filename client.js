@@ -89,6 +89,7 @@ window.__ModuleLoader__.load({
         checkingList: 'Asking the registry…',
         statusChecking: 'Checking',
         statusCurrent: 'Up to date',
+        statusMissing: 'Not installed',
         statusUpdating: 'Updating…',
         statusUpdated: 'Updated',
         statusRestart: 'Updated — restart DSH NEXT to load',
@@ -174,6 +175,7 @@ window.__ModuleLoader__.load({
         checkingList: '正在向注册表查询…',
         statusChecking: '检查中',
         statusCurrent: '已是最新',
+        statusMissing: '未安装',
         statusUpdating: '更新中',
         statusUpdated: '已更新',
         statusRestart: '已更新，重启 DSH NEXT 后加载',
@@ -778,17 +780,25 @@ window.__ModuleLoader__.load({
         // supplies their version for each runtime as `installTarget`. Include them
         // as a separate kind so they can be aligned to that version; profile
         // dependencies (registry/git) keep the normal path below.
+        // Official bundles may be absent from the profile: DSH removes one whose
+        // version does not match the running runtime, leaving it selectable from
+        // the installation's official catalog. Show those too, so a missing
+        // dshmarket is offered for install at the version this runtime expects.
         const candidates = bundles.filter(bundle =>
-          bundle.installed === true
-          && bundle.name !== OWN_PACKAGE
-          && (bundle.update === 'registry' || bundle.update === 'git'
-            || (bundle.official === true && bundle.installTarget !== undefined)))
+          bundle.name !== OWN_PACKAGE
+          && ((bundle.installed === true
+              && (bundle.update === 'registry' || bundle.update === 'git'))
+            || (bundle.official === true
+              && bundle.installTarget !== undefined
+              && (bundle.installed === true || bundle.availability === 'missing'))))
         update({
           plugins: candidates.map(bundle => ({
             name: bundle.name,
             from: typeof bundle.version === 'string' ? bundle.version : null,
             to: null,
-            status: bundle.update === 'git' ? 'skipped' : 'checking',
+            status: bundle.update === 'git' ? 'skipped'
+              : bundle.installed !== true ? 'missing'
+                : 'checking',
             reason: bundle.update === 'git' ? 'git' : bundle.official === true ? 'official' : null,
             note: null,
           })),
@@ -796,11 +806,13 @@ window.__ModuleLoader__.load({
         for (const bundle of candidates) {
           if (bundle.update !== 'registry') {
             // Official bundle: align to the version DSH offers for this runtime.
+            // A missing bundle (removed for another runtime) is installed here too.
             const target = bundle.installTarget
             const installed = typeof bundle.version === 'string' ? bundle.version : null
+            const missing = bundle.installed !== true
             if (target === undefined || typeof target.version !== 'string'
-              || installed === null || compareVersions(target.version, installed) <= 0) {
-              patchPlugin(bundle.name, { status: 'current', to: installed })
+              || (!missing && (installed === null || compareVersions(target.version, installed) <= 0))) {
+              patchPlugin(bundle.name, { status: missing ? 'missing' : 'current', to: installed })
               continue
             }
             patchPlugin(bundle.name, { status: 'updating', to: target.version, step: null })
@@ -1546,6 +1558,7 @@ window.__ModuleLoader__.load({
       const statusKey = {
         checking: 'statusChecking',
         current: 'statusCurrent',
+        missing: 'statusMissing',
         updating: 'statusUpdating',
         updated: 'statusUpdated',
         restart: 'statusRestart',
