@@ -13,7 +13,9 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
   first — capability probe, summary, one update operation per package, polled to a
   terminal state — so the market's own button path updates dshmarket and every
   listed plugin with its compatibility and rollback handling. The pluginManager pass
-  remains as a fallback when the API is unavailable.
+  remains as a fallback when the API is unavailable. A `PLUGIN_NOT_INSTALLED`
+  failure is retried with `restore: true`, the way the market button restores a
+  bundled plugin DSH removed for a runtime mismatch.
 
 ## 1.6.1
 - **Launch timing**: removed the six-hour gate. The app now checks shortly after it

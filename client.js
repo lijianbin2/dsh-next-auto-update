@@ -763,11 +763,13 @@ window.__ModuleLoader__.load({
         } catch {
           return undefined
         }
-        if (response.status === 401 || response.status === 403 || response.status === 404) return undefined
         const body = await response.json().catch(() => undefined)
-        if (body === undefined || body === null || typeof body !== 'object') return undefined
-        if (body.schema !== undefined && body.schema !== MARKET_API_SCHEMA) return undefined
-        return body
+        if (body !== undefined && body !== null && typeof body === 'object'
+          && body.schema === MARKET_API_SCHEMA) return body
+        // An API error still carries the schema and a stable failure code; the
+        // caller needs that to decide whether a restore can help.
+        if (response.status === 401 || response.status === 403 || response.status === 404) return undefined
+        return undefined
       }
 
       /**
@@ -816,6 +818,25 @@ window.__ModuleLoader__.load({
           if (started === undefined) {
             patchPlugin(name, { status: 'failed', step: null, note: t('marketUnavailable') })
             continue
+          }
+          // A bundled market plugin (dshmarket) can be absent from the profile:
+          // DSH removes it when its version matched another runtime. The market
+          // button restores it first; do the same when the API says it is absent.
+          const startFailure = started.failure !== undefined && typeof started.failure === 'object'
+            ? started.failure
+            : undefined
+          const notInstalled = started.status === 404
+            || (startFailure !== undefined && startFailure.code === 'PLUGIN_NOT_INSTALLED')
+          if (notInstalled && started.ok !== true) {
+            started = await marketApi(updatePath, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ packageName: name, restore: true }),
+            })
+            if (started === undefined) {
+              patchPlugin(name, { status: 'failed', step: null, note: t('marketUnavailable') })
+              continue
+            }
           }
           const operationId = typeof started.operationId === 'string' ? started.operationId : ''
           if (started.ok === true && operationId === '') {
