@@ -9,6 +9,12 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Plugin updates through the market API**: registry-installed plugins are now
+  discovered and updated through the market's versioned same-origin API — capability
+  probe, update summary, one operation per package, polled to a terminal state. This is
+  the same path the market's own update button uses, including its compatibility,
+  agent-drain waiting and rollback. The pluginManager path remains as a fallback when
+  the API is absent. dshmarket is excluded: DSH owns it and rejects update attempts.
 - **Launch timing**: removed the six-hour gate. The app checks shortly after it opens,
   once per window session so a reload does not repeat it. One hour idle while it stays
   open (no input, or in the background) triggers one extra check, at most once an hour.
@@ -22,8 +28,6 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 - **Update notes**: when the shell offers a newer version, the panel fetches that
   version's published notes from the release page and shows them as plain text, with a
   link to the original. A button loads the installed version's notes on demand.
-- **Idle check**: a long quiet stretch during use triggers one extra check, and rows
-  left in the checking phase settle instead of spinning forever.
 
 ## 1.6.1
 - **Launch timing**: removed the six-hour gate. The app now checks shortly after it

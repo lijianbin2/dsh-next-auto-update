@@ -49,6 +49,12 @@ window.__ModuleLoader__.load({
     /** Defer a check this close to a scheduled task firing. */
     const SCHEDULE_GUARD_MS = 5 * 60 * 1000
 
+    /** The plugin market's public update API (version 1). */
+    const MARKET_API_SCHEMA = 'dsh-market/update-api/v1'
+    const MARKET_CAPABILITIES_PATH = '/dsh-market/api/v1/capabilities'
+    const MARKET_SUMMARY_PATH = '/dsh-market/api/v1/updates/summary'
+    const MARKET_UPDATE_PATH = '/dsh-market/api/v1/updates'
+    const MARKET_OPERATION_PATH = '/dsh-market/api/v1/operations'
     const DEFAULT_PREFS = {
       plugins: true,
       app: true,
@@ -105,6 +111,10 @@ window.__ModuleLoader__.load({
         downloadAndInstall: 'Download and install',
         appLockHint: 'If the installer reports that it cannot replace the folder, quit DSH NEXT and any program holding DSH NEXT.exe open — a browser-extension host, an Explorer window — then retry.',
         reasonGit: 'Installed from a Git commit',
+        reasonMarket: 'Updated through the plugin market',
+        reasonMarketBusy: 'Another market update is running — will retry next time',
+        marketUnavailable: 'The plugin market could not start this update',
+        marketFailed: 'The plugin market refused this update',
         reasonNotUpdatable: 'Not updatable from a registry',
         reasonNotFound: 'Not found in the registry',
         reasonNetwork: 'Registry unreachable',
@@ -189,6 +199,10 @@ window.__ModuleLoader__.load({
         downloadAndInstall: '下载并安装',
         appLockHint: '安装器提示无法替换目录时，先退出 DSH NEXT，以及那些占用 DSH NEXT.exe 的程序（浏览器扩展宿主、资源管理器窗口），再重试。',
         reasonGit: '由 Git 提交安装',
+        reasonMarket: '通过插件市场更新',
+        reasonMarketBusy: '另有市场更新正在进行 —— 下次检查会重试',
+        marketUnavailable: '插件市场无法启动这次更新',
+        marketFailed: '插件市场拒绝了这次更新',
         reasonNotUpdatable: '无法从注册表更新',
         reasonNotFound: '注册表中未找到',
         reasonNetwork: '无法连接注册表',
@@ -733,11 +747,223 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /** Read the installed bundles through the shared compatibility helper. */
+      async function marketBundles() {
+        const remote = ctx.remote === undefined ? undefined : ctx.remote.pluginManager
+        if (remote === undefined) return undefined
+        try {
+          const listed = await listBundlesCompat(remote)
+          return Array.isArray(listed) ? listed : undefined
+        } catch {
+          return undefined
+        }
+      }
+
+      /**
+       * Call the plugin market's versioned same-origin update API. The page runs
+       * inside the DSH shell, so a relative fetch carries the host's own session
+       * cookie and origin — exactly what the market's own update button uses.
+       * @param path - a path from the capabilities response, or its default.
+       * @param init - optional fetch init for mutation calls.
+       * @returns the parsed body, or undefined when the API is absent.
+       */
+      async function marketApi(path, init) {
+        let response
+        try {
+          response = await fetch(path, {
+            cache: 'no-store',
+            ...(init ?? {}),
+          })
+        } catch {
+          return undefined
+        }
+        const body = await response.json().catch(() => undefined)
+        if (body === undefined || body === null || typeof body !== 'object') {
+          return { httpStatus: response.status, error: `HTTP ${response.status} — empty response` }
+        }
+        if (body.schema === MARKET_API_SCHEMA) {
+          // Keep the HTTP status on the response object: a 404 with a stable
+          // failure code is how the API says a bundled plugin is not installed.
+          body.httpStatus = response.status
+          return body
+        }
+        // Surface an unrecognised response on the panel instead of the generic
+        // "could not start" text, so the real refusal can be diagnosed.
+        const detail = typeof body.error === 'string' && body.error !== '' ? body.error : JSON.stringify(body).slice(0, 200)
+        return { httpStatus: response.status, error: `unexpected response (HTTP ${response.status}): ${detail}` }
+      }
+
+      /**
+       * Update plugins through the market's own API — the same operation its
+       * "点击更新" button performs. This owns compatibility checks, rollback and
+       * agent-drain waiting, so the market and its own plugins can be updated
+       * without reimplementing that algorithm here.
+       * @returns true when the API handled the pass, false to use the Remote path.
+       */
+      async function updatePluginsViaMarket() {
+        // The panel lists every installed plugin, not only the ones the market
+        // can update: that keeps current, Git and local bundles visible. Build
+        // the rows from the profile first, then mark the updatable ones.
+        const bundles = await marketBundles()
+        if (bundles === undefined) return false
+        const candidates = bundles.filter(bundle =>
+          bundle.installed === true && bundle.name !== OWN_PACKAGE)
+        const rows = candidates.map(bundle => {
+          // A bundled plugin (dshmarket) reports the installation's own copy in
+          // `version`; its profile version is in `installTarget.version`.
+          const installed = typeof bundle.installTarget?.version === 'string'
+            && bundle.installed === true && bundle.official === true
+            ? bundle.installTarget.version
+            : typeof bundle.version === 'string' ? bundle.version : null
+          return {
+            name: bundle.name,
+            from: installed,
+            to: null,
+            status: bundle.update === 'git' || (typeof bundle.update !== 'string' && bundle.official !== true) ? 'skipped' : 'checking',
+            reason: bundle.update === 'git' ? 'git' : bundle.update === 'registry' ? 'market' : bundle.official === true ? 'market' : null,
+            note: null,
+          }
+        })
+        update({ plugins: rows })
+
+        const caps = await marketApi(MARKET_CAPABILITIES_PATH)
+        if (caps === undefined || caps.features === null || typeof caps.features !== 'object') return false
+        if (caps.features.updatesSummary !== true || caps.features.update !== true) return false
+        // The market refuses to replace plugin files while an agent is running.
+        // Its own button defers in that case; use the same drain policy so the
+        // update waits for a safe boundary instead of failing the run.
+        const busyPolicy = caps.features.agentDrain === true ? 'drain' : ''
+        const summaryPath = typeof caps.endpoints?.updatesSummary === 'string'
+          ? caps.endpoints.updatesSummary
+          : MARKET_SUMMARY_PATH
+        const summary = await marketApi(summaryPath)
+        if (summary === undefined || !Array.isArray(summary.packages)) return false
+        const packages = summary.packages.filter(pkg =>
+          pkg !== null && typeof pkg === 'object' && typeof pkg.name === 'string'
+          && pkg.name !== '' && pkg.name !== 'dshmarket')
+
+        // Rows not in the market summary are current (or not updatable here).
+        for (const row of rows) {
+          if (packages.some(pkg => pkg.name === row.name)) continue
+          if (row.status !== 'skipped') patchPlugin(row.name, { status: 'current', to: row.from })
+        }
+
+        // The market summary reports the genuinely installed version, including
+        // for a bundled plugin like dshmarket whose listBundles `version` is the
+        // installation's own copy. Prefer it so the panel stops showing a stale
+        // built-in version for an installed profile dependency.
+        for (const pkg of packages) {
+          const existing = rows.find(row => row.name === pkg.name)
+          if (existing !== undefined) {
+            if (typeof pkg.installedVersion === 'string') existing.from = pkg.installedVersion
+            if (typeof pkg.latestVersion === 'string') existing.to = pkg.latestVersion
+            continue
+          }
+          rows.push({
+            name: pkg.name,
+            from: typeof pkg.installedVersion === 'string' ? pkg.installedVersion : null,
+            to: typeof pkg.latestVersion === 'string' ? pkg.latestVersion : null,
+            status: 'checking',
+            reason: 'market',
+            note: null,
+          })
+        }
+        update({ plugins: rows })
+        const updatePath = typeof caps.endpoints?.update === 'string' ? caps.endpoints.update : MARKET_UPDATE_PATH
+        const operationPath = typeof caps.endpoints?.operations === 'string' ? caps.endpoints.operations : MARKET_OPERATION_PATH
+        for (const pkg of packages) {
+          const name = pkg.name
+          let started
+          try {
+            started = await marketApi(updatePath, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ packageName: name }),
+            })
+          } catch (error) {
+            patchPlugin(name, { status: 'failed', step: null, note: failureText(error) })
+            continue
+          }
+          if (started === undefined) {
+            patchPlugin(name, { status: 'failed', step: null, note: t('marketUnavailable') })
+            continue
+          }
+          // Another operation (possibly the one an earlier pass queued) owns the
+          // market. Do not mark this package failed: say why and let the next run
+          // pick it up once that operation settles.
+          const busy = started.failure !== undefined && typeof started.failure === 'object'
+            && started.failure.code === 'OPERATION_BUSY'
+          if (busy) {
+            patchPlugin(name, { status: 'skipped', reason: 'market-busy', step: null })
+            continue
+          }
+          if (started.ok !== true && started.operationId === undefined) {
+            const reason = typeof started.error === 'string' && started.error !== ''
+              ? started.error
+              : t('marketFailed')
+            patchPlugin(name, { status: 'failed', step: null, note: reason })
+            continue
+          }
+          const operationId = typeof started.operationId === 'string' ? started.operationId : ''
+          if (started.ok === true && operationId === '') {
+            patchPlugin(name, { status: 'updated', step: null })
+            continue
+          }
+          if (operationId === '') {
+            const reason = typeof started.error === 'string' && started.error !== ''
+              ? started.error
+              : typeof started.code === 'string' ? started.code : t('marketFailed')
+            patchPlugin(name, { status: 'failed', step: null, note: reason })
+            continue
+          }
+          patchPlugin(name, { status: 'updating', step: null })
+          const deadline = Date.now() + 15 * 60 * 1000
+          for (;;) {
+            const operation = await marketApi(`${operationPath}?operationId=${encodeURIComponent(operationId)}`)
+            const state = operation !== undefined && typeof operation.state === 'string' ? operation.state : ''
+            if (['succeeded', 'failed', 'cancelled', 'rolled-back'].includes(state)) {
+              if (state === 'succeeded') {
+                const version = typeof operation.installedVersion === 'string'
+                  ? operation.installedVersion
+                  : typeof pkg.latestVersion === 'string' ? pkg.latestVersion : null
+                patchPlugin(name, {
+                  status: operation.restartRequired === true ? 'restart' : 'updated',
+                  to: version,
+                  step: null,
+                })
+              } else {
+                const reason = typeof operation.message === 'string' && operation.message !== ''
+                  ? operation.message
+                  : typeof operation.code === 'string' ? operation.code : state
+                patchPlugin(name, { status: 'failed', step: null, note: reason })
+              }
+              break
+            }
+            if (Date.now() > deadline) {
+              patchPlugin(name, { status: 'failed', step: null, note: t('timeoutLabel') })
+              break
+            }
+            await delay(1500)
+          }
+          persist()
+        }
+        // A row still in "checking" had no operation of its own (the market
+        // summary listed it but nothing needed starting); settle it so the
+        // panel never shows an endless spinner.
+        for (const row of state.plugins) {
+          if (row.status === 'checking') patchPlugin(row.name, { status: 'current', to: row.from })
+        }
+        return true
+      }
+
       /**
        * Update every registry bundle the profile installed, one at a time so the
        * package manager never runs two installs at once.
        */
       async function updatePlugins() {
+        // The market's API updates plugins with its own compatibility and rollback
+        // handling. dshmarket is left out: DSH owns it and rejects update attempts.
+        if (await updatePluginsViaMarket()) return
         const remote = ctx.remote === undefined ? undefined : ctx.remote.pluginManager
         if (remote === undefined) {
           update({ plugins: [], note: t('pluginManagerMissing') })
@@ -1483,6 +1709,8 @@ window.__ModuleLoader__.load({
       }[row.status] || 'statusChecking'
       const reasonKey = {
         git: 'reasonGit',
+        market: 'reasonMarket',
+        'market-busy': 'reasonMarketBusy',
         'not-updatable': 'reasonNotUpdatable',
         'not-found': 'reasonNotFound',
         network: 'reasonNetwork',
