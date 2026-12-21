@@ -769,15 +769,16 @@ window.__ModuleLoader__.load({
           update({ plugins: [], note: failureText(error) })
           return
         }
-        // An official bundle such as dshmarket can be removed from the profile by
-        // DSH on startup when its version does not match the running release. Keep
-        // it in the list through its install target so it can be installed again
-        // like any other plugin instead of silently disappearing from the panel.
+        // dshmarket can be removed from the profile by DSH on startup when its
+        // version does not match the running release. Keep just this bundle in the
+        // list through its install target so it can be installed again like any
+        // other plugin. Other official bundles are left to DSH: their install
+        // target is a runtime version, not an installable spec.
         const candidates = bundles.filter(bundle =>
           bundle.name !== OWN_PACKAGE
           && ((bundle.installed === true
               && (bundle.update === 'registry' || bundle.update === 'git'))
-            || (bundle.official === true && bundle.installTarget !== undefined)))
+            || (bundle.name === 'dshmarket' && bundle.installTarget !== undefined)))
         update({
           plugins: candidates.map(bundle => ({
             name: bundle.name,
@@ -793,7 +794,7 @@ window.__ModuleLoader__.load({
           // Official bundles are not listed by listVersions: DSH supplies their
           // install spec instead. Update them through the same pluginManager
           // updateBundle call, passing that spec and the pinned version.
-          if (bundle.official === true && bundle.installTarget !== undefined) {
+          if (bundle.name === 'dshmarket' && bundle.installTarget !== undefined) {
             const target = bundle.installTarget
             const installed = typeof bundle.version === 'string' ? bundle.version : null
             const missing = bundle.installed !== true
