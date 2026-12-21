@@ -105,6 +105,7 @@ window.__ModuleLoader__.load({
         downloadAndInstall: 'Download and install',
         appLockHint: 'If the installer reports that it cannot replace the folder, quit DSH NEXT and any program holding DSH NEXT.exe open — a browser-extension host, an Explorer window — then retry.',
         reasonGit: 'Installed from a Git commit',
+        reasonOfficial: 'Official bundle — aligned to the DSH version',
         reasonNotUpdatable: 'Not updatable from a registry',
         reasonNotFound: 'Not found in the registry',
         reasonNetwork: 'Registry unreachable',
@@ -189,6 +190,7 @@ window.__ModuleLoader__.load({
         downloadAndInstall: '下载并安装',
         appLockHint: '安装器提示无法替换目录时，先退出 DSH NEXT，以及那些占用 DSH NEXT.exe 的程序（浏览器扩展宿主、资源管理器窗口），再重试。',
         reasonGit: '由 Git 提交安装',
+        reasonOfficial: '官方内置插件 —— 按当前 DSH 版本对齐',
         reasonNotUpdatable: '无法从注册表更新',
         reasonNotFound: '注册表中未找到',
         reasonNetwork: '无法连接注册表',
@@ -703,6 +705,26 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /**
+       * Compare two dotted numeric versions without pulling in semver. Pre-release
+       * parts are ignored: an official bundle's install target is a plain release
+       * version for the running DSH, and a mismatch is enough to align it.
+       * @returns positive when left is newer, negative when right is.
+       */
+      function compareVersions(left, right) {
+        const parts = value => String(value).replace(/^v/iu, '').split(/[.+-]/u, 3).map(part => {
+          const number = Number(part)
+          return Number.isSafeInteger(number) ? number : 0
+        })
+        const a = parts(left)
+        const b = parts(right)
+        for (let i = 0; i < 3; i++) {
+          const difference = (a[i] ?? 0) - (b[i] ?? 0)
+          if (difference !== 0) return difference
+        }
+        return 0
+      }
+
       /** Pick the newest installable registry version, honouring the pre-release switch. */
       function pickVersion(list, installed, settings) {
         const allowPrerelease = settings.prerelease === true || isPrerelease(installed)
@@ -752,22 +774,70 @@ window.__ModuleLoader__.load({
           update({ plugins: [], note: failureText(error) })
           return
         }
+        // Official bundles such as dshmarket are not listed by listVersions: DSH
+        // supplies their version for each runtime as `installTarget`. Include them
+        // as a separate kind so they can be aligned to that version; profile
+        // dependencies (registry/git) keep the normal path below.
         const candidates = bundles.filter(bundle =>
           bundle.installed === true
           && bundle.name !== OWN_PACKAGE
-          && (bundle.update === 'registry' || bundle.update === 'git'))
+          && (bundle.update === 'registry' || bundle.update === 'git'
+            || (bundle.official === true && bundle.installTarget !== undefined)))
         update({
           plugins: candidates.map(bundle => ({
             name: bundle.name,
             from: typeof bundle.version === 'string' ? bundle.version : null,
             to: null,
             status: bundle.update === 'git' ? 'skipped' : 'checking',
-            reason: bundle.update === 'git' ? 'git' : null,
+            reason: bundle.update === 'git' ? 'git' : bundle.official === true ? 'official' : null,
             note: null,
           })),
         })
         for (const bundle of candidates) {
-          if (bundle.update !== 'registry') continue
+          if (bundle.update !== 'registry') {
+            // Official bundle: align to the version DSH offers for this runtime.
+            const target = bundle.installTarget
+            const installed = typeof bundle.version === 'string' ? bundle.version : null
+            if (target === undefined || typeof target.version !== 'string'
+              || installed === null || compareVersions(target.version, installed) <= 0) {
+              patchPlugin(bundle.name, { status: 'current', to: installed })
+              continue
+            }
+            patchPlugin(bundle.name, { status: 'updating', to: target.version, step: null })
+            const requestId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+              ? crypto.randomUUID()
+              : `official-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+            updateRequests.set(requestId, bundle.name)
+            try {
+              const result = remoteValue(await remote.installBundle(target.spec, {
+                saveExact: true,
+                enabled: bundle.enabled === true,
+                expected: { name: bundle.name, version: target.version },
+                requestId,
+              }))
+              const application = result !== undefined && result !== null ? result.application : undefined
+              if (application === 'applied') {
+                patchPlugin(bundle.name, { status: 'updated', to: target.version, step: null })
+              } else if (application === 'restart-required') {
+                patchPlugin(bundle.name, { status: 'restart', to: target.version, step: null })
+              } else {
+                const failure = result !== undefined && result !== null && result.error !== undefined ? result.error : undefined
+                const code = failure !== undefined && typeof failure.code === 'string' && failure.code !== '' ? failure.code : null
+                patchPlugin(bundle.name, {
+                  status: 'failed',
+                  step: null,
+                  note: failure !== undefined && typeof failure.diagnostic === 'string' ? failure.diagnostic : '',
+                  reason: code !== null ? code : typeof application === 'string' ? application : null,
+                })
+              }
+            } catch (error) {
+              patchPlugin(bundle.name, { status: 'failed', step: null, note: failureText(error) })
+            } finally {
+              updateRequests.delete(requestId)
+            }
+            persist()
+            continue
+          }
           let list
           try {
             // The generated Remote takes every business argument before its
@@ -1484,6 +1554,7 @@ window.__ModuleLoader__.load({
       }[row.status] || 'statusChecking'
       const reasonKey = {
         git: 'reasonGit',
+        official: 'reasonOfficial',
         'not-updatable': 'reasonNotUpdatable',
         'not-found': 'reasonNotFound',
         network: 'reasonNetwork',
