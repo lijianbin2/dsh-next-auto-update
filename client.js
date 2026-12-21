@@ -743,6 +743,30 @@ window.__ModuleLoader__.load({
       }
 
       /**
+       * One-time cleanup: three official bundles were added to the profile by an
+       * earlier build of this panel that treated the DSH runtime version as a plugin
+       * version. They are never selected, but leave stray dependencies behind, so
+       * remove them through the same Remote the Plugins page uses.
+       */
+      async function cleanupStrayOfficialBundles(remote) {
+        const remove = [
+          '@deepseek-ai/dsh-subagent-claude-code',
+          '@deepseek-ai/dsh-subagent-codex',
+          '@deepseek-ai/dsh-client-ui-sidechat',
+        ]
+        for (const name of remove) {
+          try {
+            const result = remoteValue(await remote.removeBundle(name))
+            if (result !== null && typeof result === 'object' && result.changed === true) {
+              console.log(`[auto-update] removed stray bundle ${name}`)
+            }
+          } catch {
+            // Absent or already removed is the state we want; never fail a run here.
+          }
+        }
+      }
+
+      /**
        * List the profile bundles across both Remote arities: current DSH expects one
        * `ListBundlesOptions` argument, earlier builds expected none and reject the
        * empty options object. The error arrives as a Remote envelope, so it has to be
@@ -769,6 +793,7 @@ window.__ModuleLoader__.load({
           update({ plugins: [], note: t('pluginManagerMissing') })
           return
         }
+        await cleanupStrayOfficialBundles(remote)
         let bundles
         try {
           const listed = await listBundlesCompat(remote)

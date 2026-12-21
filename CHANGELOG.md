@@ -12,7 +12,7 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
   opens, once per window session so a reload does not repeat it. One hour idle
   while it stays open (no input, or in the background) triggers one extra check,
   at most once an hour. The panel's Check now is unchanged.
-- **Official bundle scope**: only `dshmarket` is aligned. Other official bundles carry
+- **One-time cleanup**: three official bundles accidentally added by an earlier build are removed through the plugin manager on the next check.\n- **Official bundle scope**: only `dshmarket` is aligned. Other official bundles carry
   the DSH runtime version as their install target (for example `0.3.0-rc.3`), not a
   plugin version; aligning them installed runtime packages into the profile by mistake.
 - **Official bundles**: the update pass now includes bundles DSH ships with, such as
