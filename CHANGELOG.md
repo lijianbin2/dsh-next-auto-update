@@ -12,13 +12,6 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
   opens, once per window session so a reload does not repeat it. One hour idle
   while it stays open (no input, or in the background) triggers one extra check,
   at most once an hour. The panel's Check now is unchanged.
-- **One-time cleanup**: three official bundles accidentally added by an earlier build are removed through the plugin manager on the next check.\n- **Official bundle scope**: only `dshmarket` is aligned. Other official bundles carry
-  the DSH runtime version as their install target (for example `0.3.0-rc.3`), not a
-  plugin version; aligning them installed runtime packages into the profile by mistake.
-- **Official bundles**: the update pass now includes bundles DSH ships with, such as
-  `dshmarket`. They are aligned only to the exact `installTarget` version DSH gives
-  for the running runtime, installed with a pinned name and version, so a mismatched
-  registry release cannot replace them. An aligned bundle reports current.
 - **Scheduled-task guard**: automatic runs (launch and idle) now check the schedule
   Remote first and defer when a task is executing or due within five minutes, so a
   plugin swap cannot remove a provider out from under a running task. A deferred
