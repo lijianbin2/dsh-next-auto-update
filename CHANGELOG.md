@@ -7,13 +7,12 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闂?no npm publish and no Git tag are involved.
 
-## Unreleased
-
+## 1.6.2
 - **Fixed update schedule**: automatic checks run at 00:00, 08:00 and 16:00 local
   time. If the app opens after a point that has no completed run, it checks immediately;
   after each run the next point is scheduled. The panel's Check now is unchanged.
 - **Plugin updates through the market API**: registry-installed plugins are now
-  discovered and updated through the market's versioned same-origin API — capability
+  discovered and updated through the market's versioned same-origin API 鈥?capability
   probe, update summary, one operation per package, polled to a terminal state. This is
   the same path the market's own update button uses, including its compatibility,
   agent-drain waiting and rollback. The pluginManager path remains as a fallback when
