@@ -798,6 +798,10 @@ window.__ModuleLoader__.load({
         const caps = await marketApi(MARKET_CAPABILITIES_PATH)
         if (caps === undefined || caps.features === null || typeof caps.features !== 'object') return false
         if (caps.features.updatesSummary !== true || caps.features.update !== true) return false
+        // The market refuses to replace plugin files while an agent is running.
+        // Its own button defers in that case; use the same drain policy so the
+        // update waits for a safe boundary instead of failing the run.
+        const busyPolicy = caps.features.agentDrain === true ? 'drain' : ''
         const summaryPath = typeof caps.endpoints?.updatesSummary === 'string'
           ? caps.endpoints.updatesSummary
           : MARKET_SUMMARY_PATH
@@ -845,14 +849,28 @@ window.__ModuleLoader__.load({
             || (startFailure !== undefined && startFailure.code === 'PLUGIN_NOT_INSTALLED')
             || (typeof started.error === 'string' && started.error.includes('not installed'))
           if (notInstalled && started.ok !== true) {
-            const legacy = await marketApi(MARKET_LEGACY_UPDATE_PATH, {
+            let legacy = await marketApi(MARKET_LEGACY_UPDATE_PATH, {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify({
                 name,
                 ...(typeof pkg.latestVersion === 'string' ? { eligibleVersion: pkg.latestVersion } : {}),
+                ...(busyPolicy !== '' ? { busyPolicy } : {}),
               }),
             })
+            // An agent may start after the capability probe; the market answers
+            // 409 in that case. Retry once with drain so it queues the update.
+            if (legacy !== undefined && legacy.httpStatus === 409 && busyPolicy !== '') {
+              legacy = await marketApi(MARKET_LEGACY_UPDATE_PATH, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                  name,
+                  ...(typeof pkg.latestVersion === 'string' ? { eligibleVersion: pkg.latestVersion } : {}),
+                  busyPolicy,
+                }),
+              })
+            }
             const legacyId = legacy !== undefined && typeof legacy.operationId === 'string' ? legacy.operationId : ''
             if (legacy === undefined || (legacy.ok !== true && legacyId === '')) {
               const reason = legacy !== undefined && typeof legacy.error === 'string' && legacy.error !== ''
