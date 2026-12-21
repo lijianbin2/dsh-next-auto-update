@@ -48,6 +48,8 @@ window.__ModuleLoader__.load({
     const IDLE_MIN_GAP_MS = 60 * 60 * 1000
     /** Defer a check this close to a scheduled task firing. */
     const SCHEDULE_GUARD_MS = 5 * 60 * 1000
+    /** The one official bundle this panel manages; other official bundles are left alone. */
+    const MARKET_BUNDLE = 'dshmarket'
 
     const DEFAULT_PREFS = {
       plugins: true,
@@ -780,17 +782,17 @@ window.__ModuleLoader__.load({
         // supplies their version for each runtime as `installTarget`. Include them
         // as a separate kind so they can be aligned to that version; profile
         // dependencies (registry/git) keep the normal path below.
-        // Official bundles may be absent from the profile: DSH removes one whose
-        // version does not match the running runtime, leaving it selectable from
-        // the installation's official catalog. Show those too, so a missing
-        // dshmarket is offered for install at the version this runtime expects.
+        // Only dshmarket is managed as an official bundle. Other official bundles
+        // (subagents, sidechat, ...) have no independent plugin version: their
+        // installTarget.version is the DSH runtime version, and aligning them
+        // installs runtime packages into the profile by mistake. Registry and Git
+        // profile dependencies keep the normal path.
         const candidates = bundles.filter(bundle =>
           bundle.name !== OWN_PACKAGE
           && ((bundle.installed === true
               && (bundle.update === 'registry' || bundle.update === 'git'))
-            || (bundle.official === true
-              && bundle.installTarget !== undefined
-              && (bundle.installed === true || bundle.availability === 'missing'))))
+            || (bundle.name === MARKET_BUNDLE
+              && bundle.installTarget !== undefined)))
         update({
           plugins: candidates.map(bundle => ({
             name: bundle.name,
