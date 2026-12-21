@@ -9,27 +9,10 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
-- **Bundled plugin status**: an installed official bundle such as dshmarket is no
-  longer shown as skipped when the market has no update for it; it reports up to date.
-- **Installed version display**: bundled plugins such as dshmarket take their version
-  from the Host's installTarget when installed, instead of the built-in copy version;
-  the market summary overrides it when the plugin has an available update.
-- **Market operation busy**: when the market reports another update already running,
-  affected rows are marked as deferred with a clear reason instead of as failures; the
-  next check retries them. Rows left in the checking phase at the end of a pass settle
-  to current so the panel never shows an endless spinner.
-- **Installed list**: the market API path now lists every installed plugin from the
-  profile, not just the packages the market can update. Current registry plugins stay
-  visible as up to date, and local or Git installs stay listed as skipped; the market
-  summary only marks which rows have an update.
-- **Market update API**: the plugin update pass now uses the market's public v1 API
-  first — capability probe, summary, one update operation per package, polled to a
-  terminal state — so the market's own button path updates dshmarket and every
-  listed plugin with its compatibility and rollback handling. The pluginManager pass
-  remains as a fallback when the API is unavailable. When the v1 API reports a market
-  plugin as not installed, the pass uses the market button's own route with the
-  eligible version so the bundled market can be restored and upgraded.
-
+- **Plugin updates use the Host plugin manager again**: the market API path is removed.
+  It could start an update for the running market code without swapping it, leaving the
+  page showing the old version and offering its own update. Only registry-installed
+  profile dependencies are updated now, one at a time through pluginManager.
 ## 1.6.1
 - **Launch timing**: removed the six-hour gate. The app now checks shortly after it
   opens, once per window session so a reload does not repeat it. One hour idle

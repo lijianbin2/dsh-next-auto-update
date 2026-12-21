@@ -16,15 +16,12 @@ DSH NEXT itself — check, download the signed installer, install, restart.
 
 ## What it does on launch
 
-1. **Plugins.** The plugin market's versioned update API is tried first: a
-   capability probe, then its summary of installed packages with updates, then one
-   update operation per package polled to a terminal state. This is the same
-   operation the market's own update button performs, so its compatibility checks,
-   agent-drain waiting and rollback apply to the market itself and to every plugin.
-   When that API is absent, the pass falls back to the `pluginManager` Remote:
-   registry-installed bundles are checked one at a time and updated through the
-   Host, with its steps shown on the row and a rolled-back failure reporting the
-   version it restored.
+1. **Plugins.** For every bundle the profile installed from a registry it asks the
+   registry for newer versions, picks the newest one that still declares a bundle
+   patch and accepts the running DSH version, and installs it through the
+   `pluginManager` Remote the Plugins page uses — one package at a time, with the
+   Host's `checking` / `removing` / `installing` steps shown on the row. A failed
+   replace that the Host rolled back reports the version it restored.
 2. **DSH NEXT.** Inside the desktop window it drives the shell's own updater
    (`window.desktopNext.command`): `check-updates`, then `download-update`, then —
    when the download is ready — `install-update`, which installs the official
