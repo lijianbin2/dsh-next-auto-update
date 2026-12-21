@@ -48,6 +48,12 @@ window.__ModuleLoader__.load({
     const IDLE_MIN_GAP_MS = 60 * 60 * 1000
     /** Defer a check this close to a scheduled task firing. */
     const SCHEDULE_GUARD_MS = 5 * 60 * 1000
+    /** The plugin market's public update API (version 1). */
+    const MARKET_API_SCHEMA = 'dsh-market/update-api/v1'
+    const MARKET_CAPABILITIES_PATH = '/dsh-market/api/v1/capabilities'
+    const MARKET_SUMMARY_PATH = '/dsh-market/api/v1/updates/summary'
+    const MARKET_UPDATE_PATH = '/dsh-market/api/v1/updates'
+    const MARKET_OPERATION_PATH = '/dsh-market/api/v1/operations'
 
     const DEFAULT_PREFS = {
       plugins: true,
@@ -105,6 +111,9 @@ window.__ModuleLoader__.load({
         downloadAndInstall: 'Download and install',
         appLockHint: 'If the installer reports that it cannot replace the folder, quit DSH NEXT and any program holding DSH NEXT.exe open — a browser-extension host, an Explorer window — then retry.',
         reasonGit: 'Installed from a Git commit',
+        reasonMarket: 'Updated through the plugin market',
+        marketUnavailable: 'The plugin market could not start this update',
+        marketFailed: 'The plugin market refused this update',
         reasonNotUpdatable: 'Not updatable from a registry',
         reasonNotFound: 'Not found in the registry',
         reasonNetwork: 'Registry unreachable',
@@ -189,6 +198,9 @@ window.__ModuleLoader__.load({
         downloadAndInstall: '下载并安装',
         appLockHint: '安装器提示无法替换目录时，先退出 DSH NEXT，以及那些占用 DSH NEXT.exe 的程序（浏览器扩展宿主、资源管理器窗口），再重试。',
         reasonGit: '由 Git 提交安装',
+        reasonMarket: '通过插件市场更新',
+        marketUnavailable: '插件市场无法启动这次更新',
+        marketFailed: '插件市场拒绝了这次更新',
         reasonNotUpdatable: '无法从注册表更新',
         reasonNotFound: '注册表中未找到',
         reasonNetwork: '无法连接注册表',
@@ -734,10 +746,132 @@ window.__ModuleLoader__.load({
       }
 
       /**
+       * Call the plugin market's versioned same-origin update API. The page runs
+       * inside the DSH shell, so a relative fetch carries the host's own session
+       * cookie and origin — exactly what the market's own update button uses.
+       * @param path - a path from the capabilities response, or its default.
+       * @param init - optional fetch init for mutation calls.
+       * @returns the parsed body, or undefined when the API is absent.
+       */
+      async function marketApi(path, init) {
+        let response
+        try {
+          response = await fetch(path, {
+            cache: 'no-store',
+            ...(init ?? {}),
+          })
+        } catch {
+          return undefined
+        }
+        if (response.status === 401 || response.status === 403 || response.status === 404) return undefined
+        const body = await response.json().catch(() => undefined)
+        if (body === undefined || body === null || typeof body !== 'object') return undefined
+        if (body.schema !== undefined && body.schema !== MARKET_API_SCHEMA) return undefined
+        return body
+      }
+
+      /**
+       * Update plugins through the market's own API — the same operation its
+       * "点击更新" button performs. This owns compatibility checks, rollback and
+       * agent-drain waiting, so the market and its own plugins can be updated
+       * without reimplementing that algorithm here.
+       * @returns true when the API handled the pass, false to use the Remote path.
+       */
+      async function updatePluginsViaMarket() {
+        const caps = await marketApi(MARKET_CAPABILITIES_PATH)
+        if (caps === undefined || caps.features === null || typeof caps.features !== 'object') return false
+        if (caps.features.updatesSummary !== true || caps.features.update !== true) return false
+        const summaryPath = typeof caps.endpoints?.updatesSummary === 'string'
+          ? caps.endpoints.updatesSummary
+          : MARKET_SUMMARY_PATH
+        const summary = await marketApi(summaryPath)
+        if (summary === undefined || !Array.isArray(summary.packages)) return false
+        const packages = summary.packages.filter(pkg =>
+          pkg !== null && typeof pkg === 'object' && typeof pkg.name === 'string' && pkg.name !== '')
+        update({
+          plugins: packages.map(pkg => ({
+            name: pkg.name,
+            from: typeof pkg.installedVersion === 'string' ? pkg.installedVersion : null,
+            to: typeof pkg.latestVersion === 'string' ? pkg.latestVersion : null,
+            status: 'checking',
+            reason: 'market',
+            note: null,
+          })),
+        })
+        const updatePath = typeof caps.endpoints?.update === 'string' ? caps.endpoints.update : MARKET_UPDATE_PATH
+        const operationPath = typeof caps.endpoints?.operations === 'string' ? caps.endpoints.operations : MARKET_OPERATION_PATH
+        for (const pkg of packages) {
+          const name = pkg.name
+          let started
+          try {
+            started = await marketApi(updatePath, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ packageName: name }),
+            })
+          } catch (error) {
+            patchPlugin(name, { status: 'failed', step: null, note: failureText(error) })
+            continue
+          }
+          if (started === undefined) {
+            patchPlugin(name, { status: 'failed', step: null, note: t('marketUnavailable') })
+            continue
+          }
+          const operationId = typeof started.operationId === 'string' ? started.operationId : ''
+          if (started.ok === true && operationId === '') {
+            patchPlugin(name, { status: 'updated', step: null })
+            continue
+          }
+          if (operationId === '') {
+            const reason = typeof started.error === 'string' && started.error !== ''
+              ? started.error
+              : typeof started.code === 'string' ? started.code : t('marketFailed')
+            patchPlugin(name, { status: 'failed', step: null, note: reason })
+            continue
+          }
+          patchPlugin(name, { status: 'updating', step: null })
+          const deadline = Date.now() + 15 * 60 * 1000
+          for (;;) {
+            const operation = await marketApi(`${operationPath}?operationId=${encodeURIComponent(operationId)}`)
+            const state = operation !== undefined && typeof operation.state === 'string' ? operation.state : ''
+            if (['succeeded', 'failed', 'cancelled', 'rolled-back'].includes(state)) {
+              if (state === 'succeeded') {
+                const version = typeof operation.installedVersion === 'string'
+                  ? operation.installedVersion
+                  : typeof pkg.latestVersion === 'string' ? pkg.latestVersion : null
+                patchPlugin(name, {
+                  status: operation.restartRequired === true ? 'restart' : 'updated',
+                  to: version,
+                  step: null,
+                })
+              } else {
+                const reason = typeof operation.message === 'string' && operation.message !== ''
+                  ? operation.message
+                  : typeof operation.code === 'string' ? operation.code : state
+                patchPlugin(name, { status: 'failed', step: null, note: reason })
+              }
+              break
+            }
+            if (Date.now() > deadline) {
+              patchPlugin(name, { status: 'failed', step: null, note: t('timeoutLabel') })
+              break
+            }
+            await delay(1500)
+          }
+          persist()
+        }
+        return true
+      }
+
+      /**
        * Update every registry bundle the profile installed, one at a time so the
        * package manager never runs two installs at once.
        */
       async function updatePlugins() {
+        // The market's own API handles compatibility, agent drain and rollback for
+        // every plugin it lists, including the market itself. Use it first; the
+        // pluginManager path below stays for profiles where the API is absent.
+        if (await updatePluginsViaMarket()) return
         const remote = ctx.remote === undefined ? undefined : ctx.remote.pluginManager
         if (remote === undefined) {
           update({ plugins: [], note: t('pluginManagerMissing') })
@@ -1483,6 +1617,7 @@ window.__ModuleLoader__.load({
       }[row.status] || 'statusChecking'
       const reasonKey = {
         git: 'reasonGit',
+        market: 'reasonMarket',
         'not-updatable': 'reasonNotUpdatable',
         'not-found': 'reasonNotFound',
         network: 'reasonNetwork',

@@ -7,6 +7,14 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闂?no npm publish and no Git tag are involved.
 
+## Unreleased
+
+- **Market update API**: the plugin update pass now uses the market's public v1 API
+  first — capability probe, summary, one update operation per package, polled to a
+  terminal state — so the market's own button path updates dshmarket and every
+  listed plugin with its compatibility and rollback handling. The pluginManager pass
+  remains as a fallback when the API is unavailable.
+
 ## 1.6.1
 - **Launch timing**: removed the six-hour gate. The app now checks shortly after it
   opens, once per window session so a reload does not repeat it. One hour idle
