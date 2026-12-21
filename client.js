@@ -766,7 +766,9 @@ window.__ModuleLoader__.load({
           return undefined
         }
         const body = await response.json().catch(() => undefined)
-        if (body === undefined || body === null || typeof body !== 'object') return undefined
+        if (body === undefined || body === null || typeof body !== 'object') {
+          return { httpStatus: response.status, error: `HTTP ${response.status} — empty response` }
+        }
         if (body.schema === MARKET_API_SCHEMA) {
           // Keep the HTTP status on the response object: a 404 with a stable
           // failure code is how the API says a bundled plugin is not installed.
@@ -779,7 +781,10 @@ window.__ModuleLoader__.load({
           body.httpStatus = response.status
           return body
         }
-        return undefined
+        // Surface an unrecognised response on the panel instead of the generic
+        // "could not start" text, so the real refusal can be diagnosed.
+        const detail = typeof body.error === 'string' && body.error !== '' ? body.error : JSON.stringify(body).slice(0, 200)
+        return { httpStatus: response.status, error: `unexpected response (HTTP ${response.status}): ${detail}` }
       }
 
       /**
