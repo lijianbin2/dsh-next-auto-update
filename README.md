@@ -21,9 +21,7 @@ DSH NEXT itself — check, download the signed installer, install, restart.
    update operation per package polled to a terminal state. This is the same
    operation the market's own update button performs, so its compatibility checks,
    agent-drain waiting and rollback apply to the market itself and to every plugin.
-   Bundles DSH owns (`dshmarket`, the community and official market bundles) are listed
-  as skipped: DSH removes a profile copy of them on the next start.
-  When that API is absent, the pass falls back to the `pluginManager` Remote:
+   When that API is absent, the pass falls back to the `pluginManager` Remote:
    registry-installed bundles are checked one at a time and updated through the
    Host, with its steps shown on the row and a rolled-back failure reporting the
    version it restored.
