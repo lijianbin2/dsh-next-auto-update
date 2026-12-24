@@ -349,7 +349,7 @@ window.__ModuleLoader__.load({
           const text = announcementPlainText(data.body)
           if (isPublishedAnnouncement(text)) {
             return {
-              version: bare,
+              version: typeof data.version === 'string' && data.version !== '' ? data.version : bare,
               text: text.slice(0, 6000),
               url: typeof data.htmlUrl === 'string' && data.htmlUrl !== '' ? data.htmlUrl : RELEASES_URL,
             }
@@ -379,7 +379,7 @@ window.__ModuleLoader__.load({
         sawResponse = true
         if (response.status === 404) continue
         if (!response.ok) {
-          httpFailure = new Error(`GitHub ${response.status}`)
+          if (response.status !== 403) httpFailure = new Error(`GitHub ${response.status}`)
           continue
         }
         const data = await response.json().catch(() => undefined)
@@ -419,7 +419,7 @@ window.__ModuleLoader__.load({
             if (sameReleaseTag(versionMatch[0], bare)) return found
           }
           if (latestPublished !== undefined) return latestPublished
-        } else if (response.status !== 404) {
+        } else if (response.status !== 404 && response.status !== 403) {
           httpFailure = new Error(`GitHub ${response.status}`)
         }
       } catch (error) {

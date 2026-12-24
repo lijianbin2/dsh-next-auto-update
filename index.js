@@ -352,23 +352,29 @@ function decodeEntities(text) {
  */
 function announcementFromAtom(xml, bare) {
   const normalize = value => value.trim().replace(/^v/iu, '').toLowerCase()
+  let latestFormal
   for (const entry of xml.split('<entry>').slice(1)) {
     const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/u.exec(entry)
     const versionMatch = titleMatch === null ? null : /v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?)/u.exec(decodeEntities(titleMatch[1]))
-    if (versionMatch === null || normalize(versionMatch[0]) !== normalize(bare)) continue
     const contentMatch = /<content[^>]*>([\s\S]*?)<\/content>/u.exec(entry)
-    if (contentMatch === null) continue
+    if (versionMatch === null || contentMatch === null) continue
     const body = decodeEntities(contentMatch[1])
-    if (body.trim() === '') continue
+    const plain = body.replace(/<[^>]*>/gu, '').trim()
+    // Tag-only releases carry an automatic "Merge pull request #..." line.
+    if (/^Merge pull request #\d+/iu.test(plain) && !plain.includes('\n')) continue
+    if (plain.length < 80) continue
     const linkMatch = /<link[^>]*href="([^"]+)"/u.exec(entry)
-    return {
+    const found = {
       found: true,
       tagName: versionMatch[0],
       body,
       htmlUrl: linkMatch !== null ? decodeEntities(linkMatch[1]) : '',
     }
+    // The feed is newest first: keep the first real announcement as the fallback.
+    latestFormal ??= found
+    if (normalize(versionMatch[0]) === normalize(bare)) return found
   }
-  return undefined
+  return latestFormal
 }
 
 /**
@@ -520,7 +526,7 @@ function exposeAnnouncementRoute(ctx, getConnection, log) {
           send(404, { ok: false, reason: 'announcement-not-found' })
           return
         }
-        send(200, { ok: true, found: true, version: bare, tagName: found.tagName, body: found.body, htmlUrl: found.htmlUrl })
+        send(200, { ok: true, found: true, version: found.tagName.replace(/^v/iu, ''), tagName: found.tagName, body: found.body, htmlUrl: found.htmlUrl })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         log(`announcement fetch failed for ${bare}: ${message}`)
