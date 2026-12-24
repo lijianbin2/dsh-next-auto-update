@@ -118,7 +118,7 @@ window.__ModuleLoader__.load({
         announcementTitle: 'Update notes',
         announcementView: 'View update notes',
         announcementLoading: 'Loading update notes…',
-        announcementEmpty: 'No notes published for this version yet.',
+        announcementEmpty: 'No formal announcement published for this version yet.',
         announcementFailed: 'Update notes could not be loaded: {reason}',
         announcementSource: 'Read on GitHub',
         announcementMore: 'Expand all',
@@ -206,7 +206,7 @@ window.__ModuleLoader__.load({
         announcementTitle: '更新公告',
         announcementView: '查看更新公告',
         announcementLoading: '正在读取更新公告…',
-        announcementEmpty: '该版本暂未发布公告。',
+        announcementEmpty: '该版本尚未发布正式公告。',
         announcementFailed: '更新公告读取失败：{reason}',
         announcementSource: '在 GitHub 查看原文',
         announcementMore: '展开全部',
@@ -300,6 +300,18 @@ window.__ModuleLoader__.load({
         .trim()
     }
 
+    /**
+     * Whether a release body is a real published announcement. Tag-only releases
+     * carry GitHub's automatic "Merge pull request #..." line, which is not notes
+     * for users; treat it and any other very short body as unpublished.
+     */
+    function isPublishedAnnouncement(text) {
+      if (typeof text !== 'string') return false
+      const trimmed = text.trim()
+      if (/^Merge pull request #\d+/iu.test(trimmed) && !trimmed.includes('\n')) return false
+      return trimmed.length >= 80
+    }
+
     /** Whether a release tag names `version`, ignoring a leading `v`. */
     function sameReleaseTag(tagName, version) {
       if (typeof tagName !== 'string' || typeof version !== 'string') return false
@@ -333,13 +345,14 @@ window.__ModuleLoader__.load({
         const data = await local.json().catch(() => undefined)
         if (local.ok && data !== undefined && data !== null && data.found === true && typeof data.body === 'string') {
           const text = announcementPlainText(data.body)
-          if (text !== '') {
+          if (isPublishedAnnouncement(text)) {
             return {
               version: bare,
               text: text.slice(0, 6000),
               url: typeof data.htmlUrl === 'string' && data.htmlUrl !== '' ? data.htmlUrl : RELEASES_URL,
             }
           }
+          return null
         }
         if (local.status === 404 && data !== undefined && data !== null && data.reason === 'announcement-not-found') {
           return null
@@ -369,7 +382,7 @@ window.__ModuleLoader__.load({
         const data = await response.json().catch(() => undefined)
         if (data !== undefined && data !== null && sameReleaseTag(data.tag_name, bare) && typeof data.body === 'string') {
           const text = announcementPlainText(data.body)
-          if (text !== '') {
+          if (isPublishedAnnouncement(text)) {
             return {
               version: bare,
               text: text.slice(0, 6000),
@@ -390,7 +403,7 @@ window.__ModuleLoader__.load({
             const contentMatch = /<content[^>]*>([\s\S]*?)<\/content>/u.exec(entry)
             if (contentMatch === null) continue
             const text = announcementPlainText(contentMatch[1])
-            if (text === '') continue
+            if (!isPublishedAnnouncement(text)) continue
             const linkMatch = /<link[^>]*href="([^"]+)"/u.exec(entry)
             return {
               version: bare,
