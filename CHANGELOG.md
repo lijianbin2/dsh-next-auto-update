@@ -7,6 +7,11 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闂?no npm publish and no Git tag are involved.
 
+## Unreleased
+
+- **Update notes after an upgrade**: when the installed DSH NEXT version changes,
+  the panel discards the previous release's notes and loads the published notes for the
+  version now installed, instead of keeping the old announcement on screen.
 ## 1.6.2
 - **Fixed update schedule**: automatic checks run at 00:00, 08:00 and 16:00 local
   time. If the app opens after a point that has no completed run, it checks immediately;

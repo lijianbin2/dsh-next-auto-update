@@ -498,8 +498,17 @@ window.__ModuleLoader__.load({
       if (report === null || typeof report !== 'object' || report.app === null || typeof report.app !== 'object') return empty
       const stored = { ...empty, ...report.app }
       const settled = stored.phase === 'current' || stored.phase === 'error' || stored.phase === 'manual' || stored.phase === 'unsupported' || stored.phase === 'disabled'
-      // A settled result stays visible across reloads: there is no time gate any
-      // more, but the launch run itself is limited to once per window session.
+      // A settled result stays visible across reloads. If the app was upgraded
+      // since that result, drop the stale target version and its notes so the
+      // panel does not show the previous release's announcement.
+      if (settled && typeof stored.current === 'string' && typeof stored.version === 'string'
+        && !sameVersion(stored.version, stored.current)) {
+        const announcement = stored.announcement !== null && typeof stored.announcement === 'object'
+          && sameVersion(stored.announcement.version, stored.current)
+          ? stored.announcement
+          : { version: null, status: 'idle', text: null, url: null, error: null }
+        return { ...stored, phase: settled ? stored.phase : 'idle', version: stored.current, announcement }
+      }
       return { ...stored, phase: settled ? stored.phase : 'idle' }
     }
 
@@ -1149,6 +1158,10 @@ window.__ModuleLoader__.load({
         }
         if (snapshot.phase === 'current') {
           patchApp({ phase: 'current', version })
+          // An installed version can change after an upgrade without a newer
+          // release: refresh the notes for what is installed now so the panel
+          // never keeps showing the previous release's announcement.
+          if (installed !== null) void loadAnnouncement(installed)
           return
         }
         if (snapshot.phase !== 'available' && snapshot.phase !== 'downloading' && snapshot.phase !== 'ready') {
@@ -1160,6 +1173,7 @@ window.__ModuleLoader__.load({
         // reinstall a version this app already runs.
         if (sameVersion(version, installed)) {
           patchApp({ phase: 'current', version: installed })
+          if (installed !== null) void loadAnnouncement(installed)
           return
         }
         // A genuinely newer release is exactly when its notes matter, whatever this
