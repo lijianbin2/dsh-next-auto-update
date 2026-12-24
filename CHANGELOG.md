@@ -10,8 +10,10 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 ## Unreleased
 
 - **Placeholder release notes**: a tag-only release carrying GitHub's automatic
-  "Merge pull request ..." line (or any very short body) now shows "no formal
-  announcement published for this version" with the GitHub link instead of the raw line.
+  "Merge pull request ..." line (or any very short body) falls back to the newest version
+  with published notes, labelled with its version and a note that the installed version
+  has no formal announcement yet. The version target also follows the installed release
+  when up to date, so stale announcements from an earlier check cannot linger.
 - **Update notes after an upgrade**: when the installed DSH NEXT version changes,
   the panel discards the previous release's notes and loads the published notes for the
   version now installed, instead of keeping the old announcement on screen.

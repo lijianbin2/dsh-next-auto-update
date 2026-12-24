@@ -119,6 +119,7 @@ window.__ModuleLoader__.load({
         announcementView: 'View update notes',
         announcementLoading: 'Loading update notes…',
         announcementEmpty: 'No formal announcement published for this version yet.',
+        announcementFallback: 'No formal notes for this version yet — showing the latest published announcement.',
         announcementFailed: 'Update notes could not be loaded: {reason}',
         announcementSource: 'Read on GitHub',
         announcementMore: 'Expand all',
@@ -207,6 +208,7 @@ window.__ModuleLoader__.load({
         announcementView: '查看更新公告',
         announcementLoading: '正在读取更新公告…',
         announcementEmpty: '该版本尚未发布正式公告。',
+        announcementFallback: '该版本尚未发布正式公告，以下显示最近一版的正式公告。',
         announcementFailed: '更新公告读取失败：{reason}',
         announcementSource: '在 GitHub 查看原文',
         announcementMore: '展开全部',
@@ -352,10 +354,11 @@ window.__ModuleLoader__.load({
               url: typeof data.htmlUrl === 'string' && data.htmlUrl !== '' ? data.htmlUrl : RELEASES_URL,
             }
           }
-          return null
+          // No formal notes for this version: fall through to the Atom feed to
+          // find the newest version that did publish notes.
         }
         if (local.status === 404 && data !== undefined && data !== null && data.reason === 'announcement-not-found') {
-          return null
+          // Fall through: the Atom feed has the latest formal announcement.
         }
       } catch {
         // No Host route answered: use the direct attempts.
@@ -396,21 +399,26 @@ window.__ModuleLoader__.load({
         sawResponse = true
         if (response.ok) {
           const xml = await response.text()
+          let latestPublished
           for (const entry of xml.split('<entry>').slice(1)) {
             const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/u.exec(entry)
             const versionMatch = titleMatch === null ? null : /v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?)/u.exec(decodeEntities(titleMatch[1]))
-            if (versionMatch === null || !sameReleaseTag(versionMatch[0], bare)) continue
             const contentMatch = /<content[^>]*>([\s\S]*?)<\/content>/u.exec(entry)
-            if (contentMatch === null) continue
+            if (versionMatch === null || contentMatch === null) continue
             const text = announcementPlainText(contentMatch[1])
             if (!isPublishedAnnouncement(text)) continue
             const linkMatch = /<link[^>]*href="([^"]+)"/u.exec(entry)
-            return {
-              version: bare,
+            const found = {
+              version: versionMatch[0].replace(/^v/iu, ''),
               text: text.slice(0, 6000),
               url: linkMatch !== null && linkMatch[1] !== '' ? decodeEntities(linkMatch[1]) : RELEASES_URL,
             }
+            // The feed is newest first: the first entry with real notes is the
+            // fallback when the requested version has no formal announcement.
+            latestPublished ??= found
+            if (sameReleaseTag(versionMatch[0], bare)) return found
           }
+          if (latestPublished !== undefined) return latestPublished
         } else if (response.status !== 404) {
           httpFailure = new Error(`GitHub ${response.status}`)
         }
@@ -1170,10 +1178,11 @@ window.__ModuleLoader__.load({
           return
         }
         if (snapshot.phase === 'current') {
-          patchApp({ phase: 'current', version })
-          // An installed version can change after an upgrade without a newer
-          // release: refresh the notes for what is installed now so the panel
-          // never keeps showing the previous release's announcement.
+          // The shell can leave its snapshot version behind after an upgrade;
+          // align the target with what is actually installed so the panel does
+          // not keep matching the previous release's announcement.
+          const shown = installed !== null ? installed : version
+          patchApp({ phase: 'current', version: shown })
           if (installed !== null) void loadAnnouncement(installed)
           return
         }
@@ -1699,10 +1708,19 @@ window.__ModuleLoader__.load({
               ? 'warn'
               : undefined
       const announcement = app.announcement !== null && typeof app.announcement === 'object' ? app.announcement : null
-      const announcementTarget = app.version || app.current
+      // When up to date, the notes belong to the installed version. Only offer a
+      // different version's notes when a genuinely newer release is on screen.
+      const newerOffer = app.version !== null && app.version !== undefined
+        && !sameVersion(app.version, app.current)
+        && (app.phase === 'available' || app.phase === 'manual' || app.phase === 'ready'
+          || app.phase === 'downloading' || app.phase === 'installing')
+        ? app.version : null
+      const announcementTarget = newerOffer ?? app.current ?? app.version
       const showAnnouncement = announcement !== null && typeof announcement.version === 'string' && announcement.version !== ''
-        && typeof announcementTarget === 'string' && announcementTarget !== ''
-        && announcement.version === announcementTarget.replace(/^v/iu, '')
+      // A version with no formal notes falls back to the newest published ones;
+      // label them with their own version so the panel never misattributes them.
+      const announcementIsFallback = showAnnouncement && typeof announcementTarget === 'string'
+        && announcementTarget !== '' && announcement.version !== announcementTarget.replace(/^v/iu, '')
       React.useEffect(() => { setAnnouncementExpanded(false) }, [announcement?.version])
 
       return h('div', { className: 'dsh-next-auto-update-root' },
@@ -1748,6 +1766,9 @@ window.__ModuleLoader__.load({
                 : null,
               showAnnouncement && announcement.status === 'ready'
                 ? h('div', null,
+                    announcementIsFallback
+                      ? h('div', { className: 'dsh-next-auto-update-hint' }, t('announcementFallback'))
+                      : null,
                     h('div', { className: 'dsh-next-auto-update-line' },
                       h('div', { className: 'dsh-next-auto-update-announcement-title' },
                         `${t('announcementTitle')} · ${announcement.version}`),
