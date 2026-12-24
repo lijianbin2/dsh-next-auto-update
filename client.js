@@ -473,6 +473,13 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Compare two release strings, ignoring a leading `v`. */
+    function sameVersion(left, right) {
+      if (typeof left !== 'string' || typeof right !== 'string') return false
+      const normalize = value => value.trim().replace(/^v/iu, '')
+      return normalize(left) === normalize(right) && normalize(left) !== ''
+    }
+
     /** The empty app section for one run. */
     function emptyApp() {
       return {
@@ -657,13 +664,6 @@ window.__ModuleLoader__.load({
             plugins: state.plugins,
           },
         })
-      }
-
-      /** Compare two release strings, ignoring a leading `v`. */
-      function sameVersion(left, right) {
-        if (typeof left !== 'string' || typeof right !== 'string') return false
-        const normalize = value => value.trim().replace(/^v/iu, '')
-        return normalize(left) === normalize(right) && normalize(left) !== ''
       }
 
       /**
