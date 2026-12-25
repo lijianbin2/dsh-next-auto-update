@@ -9,6 +9,10 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Fixed schedule loop fix**: the scheduler read `finishedAt` from the top level of the
+  stored record instead of `report.finishedAt`, so every run looked like a missed slot and
+  rescheduled with zero delay, checking continuously. It now waits until the next
+  00:00 / 08:00 / 16:00 point after a completed pass.
 - **Placeholder release notes**: a tag-only release carrying GitHub's automatic
   "Merge pull request ..." line (or any very short body) falls back to the newest version
   with published notes, labelled with its version and a note that the installed version
