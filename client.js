@@ -1479,7 +1479,8 @@ window.__ModuleLoader__.load({
           return
         }
         const point = lastCheckPoint(now)
-        const finished = typeof stored.finishedAt === 'number' ? stored.finishedAt : 0
+        const report = stored.report !== null && typeof stored.report === 'object' ? stored.report : null
+        const finished = report !== null && typeof report.finishedAt === 'number' ? report.finishedAt : 0
         const delay = finished < point ? 0 : point + CHECK_INTERVAL_MS - now
         launchTimer = window.setTimeout(() => {
           launchTimer = null
