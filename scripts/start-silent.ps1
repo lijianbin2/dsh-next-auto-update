@@ -61,9 +61,58 @@ if (-not (Test-Path -LiteralPath $appExe)) {
   exit 1
 }
 
-# Single instance: an already running app is exactly the state a sign-in launch wants.
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class DshWindow {
+  [DllImport("user32.dll")]
+  public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")]
+  public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")]
+  public static extern bool IsIconic(IntPtr hWnd);
+}
+'@
+
+function Set-TaskbarMinimized {
+  # Show the window if another start path left it hidden (--next-background), then
+  # minimize rather than hide so the taskbar button stays visible.
+  param([int] $Wait = 45)
+  if (-not $launchedAt) { $script:launchedAt = Get-Date }
+  $script:windowSeen = $false
+  $deadline = (Get-Date).AddSeconds($Wait)
+  $minimized = 0
+  while ((Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 400
+    $windows = Get-AppProcesses | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }
+    if ($windows -and -not $script:windowSeen) {
+      $script:windowSeen = $true
+      Write-Log ('window appeared {0:N1} s after start' -f (((Get-Date) - $launchedAt).TotalSeconds))
+    }
+    foreach ($process in $windows) {
+      try {
+        $handle = $process.MainWindowHandle
+        if (-not [DshWindow]::IsWindowVisible($handle)) {
+          [DshWindow]::ShowWindow($handle, 5) | Out-Null
+        }
+        if (-not [DshWindow]::IsIconic($handle)) {
+          [DshWindow]::ShowWindow($handle, 6) | Out-Null
+          $minimized++
+        } elseif ([DshWindow]::IsWindowVisible($handle)) {
+          $minimized++
+        }
+      } catch { }
+    }
+    if ($minimized -ge 3) { break }
+  }
+  Write-Log ('minimized the main window {0} time(s)' -f $minimized)
+}
+
+# Single instance: another start path may have launched the app with --next-background
+# (hidden, no taskbar button). Ensure its window is on the taskbar as minimized.
 if (@(Get-AppProcesses).Count -gt 0) {
-  Write-Log 'already running; nothing to start'
+  Write-Log 'already running; ensuring the taskbar window'
+  if ($Minimize -eq 1) { Set-TaskbarMinimized }
   exit 0
 }
 
@@ -95,18 +144,6 @@ if (-not [string]::IsNullOrWhiteSpace($DataDirectory)) {
   }
 }
 
-Add-Type @'
-using System;
-using System.Runtime.InteropServices;
-public static class DshWindow {
-  [DllImport("user32.dll")]
-  public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-  [DllImport("user32.dll")]
-  public static extern bool IsWindowVisible(IntPtr hWnd);
-  [DllImport("user32.dll")]
-  public static extern bool IsIconic(IntPtr hWnd);
-}
-'@
 
 Write-Log "starting $appExe"
 $launchedAt = Get-Date
@@ -118,33 +155,5 @@ if ($Minimize -ne 1) {
   exit 0
 }
 
-$deadline = (Get-Date).AddSeconds($WaitSeconds)
-$minimized = 0
-while ((Get-Date) -lt $deadline) {
-  Start-Sleep -Milliseconds 400
-  # Only this installation's windows: another DSH NEXT (or a debug build) must not be
-  # touched just because it shares the process name.
-  $windows = Get-AppProcesses | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }
-  if ($windows -and -not $script:windowSeen) {
-    $script:windowSeen = $true
-    Write-Log ('window appeared {0:N1} s after launch' -f (((Get-Date) - $launchedAt).TotalSeconds))
-  }
-  foreach ($process in $windows) {
-    try {
-      $handle = $process.MainWindowHandle
-      # Minimize rather than hide: the taskbar button stays, so a sign-in launch is
-      # visible and can be restored without hunting for the tray icon.
-      if (-not [DshWindow]::IsIconic($handle)) {
-        [DshWindow]::ShowWindow($handle, 6) | Out-Null
-        $minimized++
-      } elseif ([DshWindow]::IsWindowVisible($handle)) {
-        $minimized++
-      }
-    } catch { }
-  }
-  # Stop once the window has been minimized on a few consecutive passes.
-  if ($minimized -ge 3) { break }
-}
-
-Write-Log ('minimized the main window {0} time(s)' -f $minimized)
+Set-TaskbarMinimized
 exit 0

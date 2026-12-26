@@ -711,6 +711,12 @@ export function apply(ctx) {
       const cleared = setAutostart(false, false, executable, log)
       log('removed a start-at-sign-in entry the switch had turned off: ' + (cleared.ok ? 'ok' : cleared.reason))
     } else if (state.enabled) {
+      // Refresh the launcher from the installed plugin scripts so a newer sign-in
+      // fix is not stuck behind the copy written when the switch was first enabled.
+      const silent = intent !== undefined ? intent.silent : state.silent
+      try { ensureLauncher(executable, silent, log) } catch (error) {
+        log('could not refresh the start-at-sign-in launcher: ' + (error instanceof Error ? error.message : String(error)))
+      }
       // Enforced single entry: no Run value alongside the Startup copy.
       reg(['delete', RUN_KEY, '/v', RUN_VALUE, '/f'])
     }
