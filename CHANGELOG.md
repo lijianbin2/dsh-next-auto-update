@@ -7,15 +7,14 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闂?no npm publish and no Git tag are involved.
 
-## Unreleased
-
+## 1.6.5
 - **Preference labels**: the plugin and app toggle labels no longer say "on launch",
   matching the fixed eight-hour automatic check schedule.
 - **Compact update notes**: the announcement preview is capped at 120 px instead of
   420 px, with the Expand all button offered for anything over 240 characters.
 - **Market refusal diagnostics**: when the market rejects an update request,
-  the panel re-checks the installed version first — a drain-queued operation may already
-  have completed in the background — and otherwise shows the market's failure message,
+  the panel re-checks the installed version first 鈥?a drain-queued operation may already
+  have completed in the background 鈥?and otherwise shows the market's failure message,
   code or error instead of a generic refusal.
 ## 1.6.4
 - **Market drain policy**: send `busyPolicy: 'drain'` on market update requests when
@@ -50,7 +49,7 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
   time. If the app opens after a point that has no completed run, it checks immediately;
   after each run the next point is scheduled. The panel's Check now is unchanged.
 - **Plugin updates through the market API**: registry-installed plugins are now
-  discovered and updated through the market's versioned same-origin API 闁?capability
+  discovered and updated through the market's versioned same-origin API 闂?capability
   probe, update summary, one operation per package, polled to a terminal state. This is
   the same path the market's own update button uses, including its compatibility,
   agent-drain waiting and rollback. The pluginManager path remains as a fallback when
