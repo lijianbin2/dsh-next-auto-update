@@ -891,7 +891,7 @@ window.__ModuleLoader__.load({
           })
         }
         update({ plugins: rows })
-        const updatePath = typeof caps.endpoints?.update === 'string' ? caps.endpoints.update : MARKET_UPDATE_PATH
+        const updatePath = typeof caps.endpoints?.updates === 'string' ? caps.endpoints.updates : MARKET_UPDATE_PATH
         const operationPath = typeof caps.endpoints?.operations === 'string' ? caps.endpoints.operations : MARKET_OPERATION_PATH
         for (const pkg of packages) {
           const name = pkg.name
@@ -900,7 +900,10 @@ window.__ModuleLoader__.load({
             started = await marketApi(updatePath, {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ packageName: name }),
+              body: JSON.stringify({
+                packageName: name,
+                ...(busyPolicy !== '' ? { busyPolicy } : {}),
+              }),
             })
           } catch (error) {
             patchPlugin(name, { status: 'failed', step: null, note: failureText(error) })
@@ -913,16 +916,19 @@ window.__ModuleLoader__.load({
           // Another operation (possibly the one an earlier pass queued) owns the
           // market. Do not mark this package failed: say why and let the next run
           // pick it up once that operation settles.
-          const busy = started.failure !== undefined && typeof started.failure === 'object'
-            && started.failure.code === 'OPERATION_BUSY'
+          const busy = (started.failure !== undefined && typeof started.failure === 'object'
+              && started.failure.code === 'OPERATION_BUSY')
+            || started.error === 'another public update operation is already running'
+            || started.httpStatus === 409
           if (busy) {
             patchPlugin(name, { status: 'skipped', reason: 'market-busy', step: null })
             continue
           }
           if (started.ok !== true && started.operationId === undefined) {
-            const reason = typeof started.error === 'string' && started.error !== ''
-              ? started.error
-              : t('marketFailed')
+            const reason = typeof started.failure?.message === 'string' && started.failure.message !== ''
+              ? started.failure.message
+              : typeof started.error === 'string' && started.error !== ''
+                ? started.error : t('marketFailed')
             patchPlugin(name, { status: 'failed', step: null, note: reason })
             continue
           }

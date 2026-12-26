@@ -9,6 +9,10 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Market drain policy**: send `busyPolicy: 'drain'` on market update requests when
+  the API advertises agent drain, and read `endpoints.updates`. A 409 with the busy
+  error text is treated as deferred, and the market's failure message is shown on the
+  row instead of a generic refusal.
 - **Sign-in taskbar window**: when another start path launches DSH NEXT first with
   --next-background, DSH opens no window at all (tray only). The silent launcher now
   issues a second start without that flag to make the running instance open its window,
