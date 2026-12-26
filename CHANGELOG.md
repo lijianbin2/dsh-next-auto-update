@@ -7,6 +7,12 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闂?no npm publish and no Git tag are involved.
 
+## Unreleased
+
+- **Market refusal diagnostics**: when the market rejects an update request,
+  the panel re-checks the installed version first — a drain-queued operation may already
+  have completed in the background — and otherwise shows the market's failure message,
+  code or error instead of a generic refusal.
 ## 1.6.4
 - **Market drain policy**: send `busyPolicy: 'drain'` on market update requests when
   the API advertises agent drain, and read `endpoints.updates`. Because a drain-queued

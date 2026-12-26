@@ -739,6 +739,21 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /** Compare dotted numeric versions; positive when left is newer. */
+      function compareVersions(left, right) {
+        const parts = value => String(value).replace(/^v/iu, '').split(/[.+-]/u, 3).map(part => {
+          const number = Number(part)
+          return Number.isSafeInteger(number) ? number : 0
+        })
+        const a = parts(left)
+        const b = parts(right)
+        for (let i = 0; i < 3; i++) {
+          const difference = (a[i] ?? 0) - (b[i] ?? 0)
+          if (difference !== 0) return difference
+        }
+        return 0
+      }
+
       /** Pick the newest installable registry version, honouring the pre-release switch. */
       function pickVersion(list, installed, settings) {
         const allowPrerelease = settings.prerelease === true || isPrerelease(installed)
@@ -813,6 +828,22 @@ window.__ModuleLoader__.load({
         // "could not start" text, so the real refusal can be diagnosed.
         const detail = typeof body.error === 'string' && body.error !== '' ? body.error : JSON.stringify(body).slice(0, 200)
         return { httpStatus: response.status, error: `unexpected response (HTTP ${response.status}): ${detail}` }
+      }
+
+      async function marketInstalledVersion(updatePath, name) {
+        const detail = await marketApi(`${updatePath}?name=${encodeURIComponent(name)}`)
+        const installed = detail !== undefined && detail.package !== null && typeof detail.package === 'object'
+          ? detail.package.installedVersion : undefined
+        return typeof installed === 'string' && installed !== '' ? installed : null
+      }
+
+      /** Pull the most specific refusal text the market returned. */
+      function marketFailureReason(started) {
+        if (started === undefined || started === null) return t('marketFailed')
+        for (const candidate of [started.failure?.message, started.error, started.failure?.code, started.code]) {
+          if (typeof candidate === 'string' && candidate.trim() !== '') return candidate.trim()
+        }
+        return t('marketFailed')
       }
 
       /**
@@ -937,24 +968,25 @@ window.__ModuleLoader__.load({
             break
           }
           if (settled) continue
-          if (started.ok !== true && started.operationId === undefined) {
-            const reason = typeof started.failure?.message === 'string' && started.failure.message !== ''
-              ? started.failure.message
-              : typeof started.error === 'string' && started.error !== ''
-                ? started.error : t('marketFailed')
-            patchPlugin(name, { status: 'failed', step: null, note: reason })
+          const operationId = typeof started.operationId === 'string' ? started.operationId : ''
+          if (started.ok !== true && operationId === '') {
+            // A drain-queued operation from this or an earlier pass may have
+            // installed the package before our POST was refused.
+            const actual = await marketInstalledVersion(updatePath, name)
+            if (actual !== null && compareVersions(actual, pkg.installedVersion ?? '0') > 0) {
+              patchPlugin(name, { status: 'updated', to: actual, step: null })
+              persist()
+              continue
+            }
+            patchPlugin(name, { status: 'failed', step: null, note: marketFailureReason(started) })
             continue
           }
-          const operationId = typeof started.operationId === 'string' ? started.operationId : ''
           if (started.ok === true && operationId === '') {
             patchPlugin(name, { status: 'updated', step: null })
             continue
           }
           if (operationId === '') {
-            const reason = typeof started.error === 'string' && started.error !== ''
-              ? started.error
-              : typeof started.code === 'string' ? started.code : t('marketFailed')
-            patchPlugin(name, { status: 'failed', step: null, note: reason })
+            patchPlugin(name, { status: 'failed', step: null, note: marketFailureReason(started) })
             continue
           }
           patchPlugin(name, { status: 'updating', step: null })
