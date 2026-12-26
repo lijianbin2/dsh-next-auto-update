@@ -895,35 +895,48 @@ window.__ModuleLoader__.load({
         const operationPath = typeof caps.endpoints?.operations === 'string' ? caps.endpoints.operations : MARKET_OPERATION_PATH
         for (const pkg of packages) {
           const name = pkg.name
+          // The market allows one public operation at a time. A drain-queued
+          // operation for the previous package still holds that slot, so wait for
+          // it to settle before submitting this one instead of skipping the row.
+          const startDeadline = Date.now() + 15 * 60 * 1000
           let started
-          try {
-            started = await marketApi(updatePath, {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({
-                packageName: name,
-                ...(busyPolicy !== '' ? { busyPolicy } : {}),
-              }),
-            })
-          } catch (error) {
-            patchPlugin(name, { status: 'failed', step: null, note: failureText(error) })
-            continue
+          let settled = false
+          for (;;) {
+            try {
+              started = await marketApi(updatePath, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                  packageName: name,
+                  ...(busyPolicy !== '' ? { busyPolicy } : {}),
+                }),
+              })
+            } catch (error) {
+              patchPlugin(name, { status: 'failed', step: null, note: failureText(error) })
+              settled = true
+              break
+            }
+            if (started === undefined) {
+              patchPlugin(name, { status: 'failed', step: null, note: t('marketUnavailable') })
+              settled = true
+              break
+            }
+            const busy = (started.failure !== undefined && typeof started.failure === 'object'
+                && started.failure.code === 'OPERATION_BUSY')
+              || started.error === 'another public update operation is already running'
+              || started.httpStatus === 409
+            if (busy) {
+              if (Date.now() > startDeadline) {
+                patchPlugin(name, { status: 'skipped', reason: 'market-busy', step: null })
+                settled = true
+                break
+              }
+              await delay(2000)
+              continue
+            }
+            break
           }
-          if (started === undefined) {
-            patchPlugin(name, { status: 'failed', step: null, note: t('marketUnavailable') })
-            continue
-          }
-          // Another operation (possibly the one an earlier pass queued) owns the
-          // market. Do not mark this package failed: say why and let the next run
-          // pick it up once that operation settles.
-          const busy = (started.failure !== undefined && typeof started.failure === 'object'
-              && started.failure.code === 'OPERATION_BUSY')
-            || started.error === 'another public update operation is already running'
-            || started.httpStatus === 409
-          if (busy) {
-            patchPlugin(name, { status: 'skipped', reason: 'market-busy', step: null })
-            continue
-          }
+          if (settled) continue
           if (started.ok !== true && started.operationId === undefined) {
             const reason = typeof started.failure?.message === 'string' && started.failure.message !== ''
               ? started.failure.message
