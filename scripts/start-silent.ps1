@@ -74,9 +74,13 @@ public static class DshWindow {
 }
 '@
 
-function Set-TaskbarMinimized {
-  # Show the window if another start path left it hidden (--next-background), then
-  # minimize rather than hide so the taskbar button stays visible.
+function Get-AppWindows {
+  Get-AppProcesses | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }
+}
+
+function Show-TaskbarWindow {
+  # Show the window if another start path left it hidden, then minimize rather
+  # than hide so the taskbar button stays visible. Returns the minimize count.
   param([int] $Wait = 45)
   if (-not $launchedAt) { $script:launchedAt = Get-Date }
   $script:windowSeen = $false
@@ -84,8 +88,8 @@ function Set-TaskbarMinimized {
   $minimized = 0
   while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 400
-    $windows = Get-AppProcesses | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }
-    if ($windows -and -not $script:windowSeen) {
+    $windows = @(Get-AppWindows)
+    if ($windows.Count -gt 0 -and -not $script:windowSeen) {
       $script:windowSeen = $true
       Write-Log ('window appeared {0:N1} s after start' -f (((Get-Date) - $launchedAt).TotalSeconds))
     }
@@ -106,6 +110,19 @@ function Set-TaskbarMinimized {
     if ($minimized -ge 3) { break }
   }
   Write-Log ('minimized the main window {0} time(s)' -f $minimized)
+  return $minimized
+}
+
+function Set-TaskbarMinimized {
+  param([int] $Wait = 45)
+  if (@(Get-AppWindows).Count -eq 0) {
+    # --next-background starts the Host with only a tray icon and no window.
+    # A second start without that flag asks the running single instance to open.
+    Write-Log 'no window on the running instance; asking it to open'
+    Start-Process -FilePath $appExe | Out-Null
+    if ((Show-TaskbarWindow -Wait 15) -gt 0) { return }
+  }
+  Show-TaskbarWindow -Wait $Wait | Out-Null
 }
 
 # Single instance: another start path may have launched the app with --next-background

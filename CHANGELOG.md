@@ -10,10 +10,11 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 ## Unreleased
 
 - **Sign-in taskbar window**: when another start path launches DSH NEXT first with
-  --next-background (hidden, no taskbar button), the silent launcher now shows and
-  minimizes that instance's main window so its taskbar button is visible. The Host half
-  also refreshes the installed launcher copy on start so fixes are not stuck behind the
-  copy written when the switch was first enabled.
+  --next-background, DSH opens no window at all (tray only). The silent launcher now
+  issues a second start without that flag to make the running instance open its window,
+  then minimizes it so the taskbar button is visible. The Host half also refreshes the
+  installed launcher copy on start so fixes are not stuck behind the copy written when
+  the switch was first enabled.
 ## 1.6.3
 - **Fixed schedule loop**: the scheduler read `finishedAt` from the top level of the
   stored record instead of `report.finishedAt`, so every run looked like a missed slot and
