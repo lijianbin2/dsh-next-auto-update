@@ -9,6 +9,8 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Preference labels**: the plugin and app toggle labels no longer say "on launch",
+  matching the fixed eight-hour automatic check schedule.
 - **Compact update notes**: the announcement preview is capped at 120 px instead of
   420 px, with the Expand all button offered for anything over 240 characters.
 - **Market refusal diagnostics**: when the market rejects an update request,
