@@ -9,6 +9,8 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Compact update notes**: the announcement preview is capped at 120 px instead of
+  420 px, with the Expand all button offered for anything over 240 characters.
 - **Market refusal diagnostics**: when the market rejects an update request,
   the panel re-checks the installed version first — a drain-queued operation may already
   have completed in the background — and otherwise shows the market's failure message,
