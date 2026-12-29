@@ -7,6 +7,12 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闂?no npm publish and no Git tag are involved.
 
+## Unreleased
+
+- **Reconcile refused updates**: at the end of a market pass, any row left failed or
+  deferred is checked against the market's installed version. A drain-queued operation
+  that finished in the background while the request was refused now shows up to date
+  instead of a false failure; genuine refusals keep the market's reason.
 ## 1.6.5
 - **Preference labels**: the plugin and app toggle labels no longer say "on launch",
   matching the fixed eight-hour automatic check schedule.

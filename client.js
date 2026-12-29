@@ -970,14 +970,6 @@ window.__ModuleLoader__.load({
           if (settled) continue
           const operationId = typeof started.operationId === 'string' ? started.operationId : ''
           if (started.ok !== true && operationId === '') {
-            // A drain-queued operation from this or an earlier pass may have
-            // installed the package before our POST was refused.
-            const actual = await marketInstalledVersion(updatePath, name)
-            if (actual !== null && compareVersions(actual, pkg.installedVersion ?? '0') > 0) {
-              patchPlugin(name, { status: 'updated', to: actual, step: null })
-              persist()
-              continue
-            }
             patchPlugin(name, { status: 'failed', step: null, note: marketFailureReason(started) })
             continue
           }
@@ -1026,6 +1018,22 @@ window.__ModuleLoader__.load({
         for (const row of state.plugins) {
           if (row.status === 'checking') patchPlugin(row.name, { status: 'current', to: row.from })
         }
+        // Final reconciliation: a drain-queued operation can finish in the
+        // background and refuse our HTTP request at the same time, so any row
+        // left failed or deferred is checked against the market's installed
+        // version before the panel reports a refusal.
+        await Promise.all(state.plugins.map(async row => {
+          if (row.status !== 'failed' && !(row.status === 'skipped' && row.reason === 'market-busy')) return
+          const actual = await marketInstalledVersion(updatePath, row.name)
+          if (actual === null) return
+          const target = typeof row.to === 'string' ? row.to : null
+          if (target !== null && compareVersions(actual, target) >= 0) {
+            patchPlugin(row.name, { status: 'current', to: actual, note: null })
+          } else if (compareVersions(actual, row.from ?? '0') > 0) {
+            patchPlugin(row.name, { status: 'updated', to: actual, note: null })
+          }
+        }))
+        persist()
         return true
       }
 
