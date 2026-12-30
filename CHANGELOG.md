@@ -7,8 +7,7 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闂?no npm publish and no Git tag are involved.
 
-## Unreleased
-
+## 1.6.6
 - **Reconcile refused updates**: at the end of a market pass, any row left failed or
   deferred is checked against the market's installed version. A drain-queued operation
   that finished in the background while the request was refused now shows up to date
@@ -19,8 +18,8 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 - **Compact update notes**: the announcement preview is capped at 120 px instead of
   420 px, with the Expand all button offered for anything over 240 characters.
 - **Market refusal diagnostics**: when the market rejects an update request,
-  the panel re-checks the installed version first 鈥?a drain-queued operation may already
-  have completed in the background 鈥?and otherwise shows the market's failure message,
+  the panel re-checks the installed version first 閳?a drain-queued operation may already
+  have completed in the background 閳?and otherwise shows the market's failure message,
   code or error instead of a generic refusal.
 ## 1.6.4
 - **Market drain policy**: send `busyPolicy: 'drain'` on market update requests when
