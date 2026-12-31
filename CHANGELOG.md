@@ -9,6 +9,10 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Install-folder lock by the wrapper itself**: the install wrapper inherited
+  the Host's working directory (the install folder), which Windows refuses to rename.
+  It now switches to the Windows directory at start, the launcher creates the wrapper
+  with `CurrentDirectory = $env:TEMP`, and Setup runs hidden.
 - **Detached install launcher**: drop `detached: true` from the launcher spawn;
   in this Host environment it made PowerShell fail silently before it could start
   the wrapper. The wrapper is already created independently via Win32_Process.Create.

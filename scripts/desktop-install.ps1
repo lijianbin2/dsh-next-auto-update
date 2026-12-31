@@ -22,6 +22,11 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
+# This script inherits the Host's working directory, which is the install folder.
+# Windows refuses to rename a directory that is any process's current directory,
+# so step out before doing anything else — otherwise the wrapper locks the folder
+# it is trying to replace.
+try { Set-Location -LiteralPath ($env:WINDIR ?? "C:\") -ErrorAction Stop } catch { }
 $appExe = Join-Path $AppDir 'DSH NEXT.exe'
 $appAsar = Join-Path $AppDir 'resources\app.asar'
 if ([string]::IsNullOrWhiteSpace($LogPath)) { $LogPath = Join-Path (Split-Path -Parent $AppDir) 'dsh-next-auto-update-install.log' }
@@ -154,7 +159,7 @@ try {
   } else {
     # 3. Silent install.
     Write-Log 'running installer'
-    $proc = Start-Process -FilePath $InstallerPath -ArgumentList '/S' -PassThru
+    $proc = Start-Process -FilePath $InstallerPath -ArgumentList '/S' -WindowStyle Hidden -PassThru
     if (-not $proc.WaitForExit(420000)) { Write-Log 'installer still running after 7 minutes' }
     else { Write-Log ('installer exit code: ' + $proc.ExitCode) }
 
