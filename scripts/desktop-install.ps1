@@ -26,7 +26,11 @@ $ErrorActionPreference = 'Continue'
 # Windows refuses to rename a directory that is any process's current directory,
 # so step out before doing anything else — otherwise the wrapper locks the folder
 # it is trying to replace.
-try { Set-Location -LiteralPath ($env:WINDIR ?? "C:\") -ErrorAction Stop } catch { }
+try {
+  $safeDir = $env:WINDIR
+  if ([string]::IsNullOrWhiteSpace($safeDir)) { $safeDir = 'C:\' }
+  Set-Location -LiteralPath $safeDir -ErrorAction Stop
+} catch { }
 $appExe = Join-Path $AppDir 'DSH NEXT.exe'
 $appAsar = Join-Path $AppDir 'resources\app.asar'
 if ([string]::IsNullOrWhiteSpace($LogPath)) { $LogPath = Join-Path (Split-Path -Parent $AppDir) 'dsh-next-auto-update-install.log' }
