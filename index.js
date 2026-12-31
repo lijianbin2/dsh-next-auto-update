@@ -707,7 +707,7 @@ function spawnInstall(installerPath, appDir, scriptPath, logPath, log) {
     "$argsPath = Join-Path $launcherHome 'install-args.json'",
     `$argsJson = @{ InstallerPath = '${psQuote(installerPath)}'; AppDir = '${psQuote(appDir)}'; LogPath = '${psQuote(logPath)}' } | ConvertTo-Json -Compress`,
     'Set-Content -LiteralPath $argsPath -Value $argsJson -Encoding UTF8',
-    `$inner = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${psQuote(scriptPath)}" -ConfigPath "$argsPath"'`,
+    `$inner = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${psQuote(scriptPath)}" -ConfigPath "' + $argsPath + '"'`,
     "$created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $inner; CurrentDirectory = (Join-Path $env:SystemRoot 'System32') }",
     `$line = (Get-Date).ToString('o') + ' [host] launcher: ReturnValue=' + $created.ReturnValue + ' ProcessId=' + $created.ProcessId`,
     `Add-Content -LiteralPath '${psQuote(logPath)}' -Value $line`,

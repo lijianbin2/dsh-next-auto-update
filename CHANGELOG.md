@@ -9,6 +9,9 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Install wrapper arguments**: expand `$argsPath` in the launcher's command
+  line (single-quoted PowerShell strings do not interpolate variables), so the wrapper
+  receives the real config path instead of a literal `$argsPath`.
 - **Install wrapper arguments**: pass installer/app/log paths through
   `install-args.json` (`-ConfigPath`) instead of putting the installation directory
   in the wrapper's command line, which the installer's lock check reported as a
