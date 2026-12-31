@@ -9,6 +9,9 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Install wrapper CWD**: set the wrapper's `CurrentDirectory` to the System32
+  directory rather than `$env:TEMP` (which can be empty in the Host environment),
+  and log its actual working directory at start for diagnosis.
 - **Windows PowerShell 5.1 compatibility**: replace the `??` operator in the
   install wrapper's working-directory change; the wrapper runs under Windows
   PowerShell 5.1, where `??` is a parse error that stopped it before it logged anything.

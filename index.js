@@ -701,7 +701,7 @@ function spawnInstall(installerPath, appDir, scriptPath, logPath, log) {
     '# The outer spawn ends with this host; the wrapper runs detached.',
     "$ErrorActionPreference = 'Stop'",
     `$inner = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${psQuote(scriptPath)}" -InstallerPath "${psQuote(installerPath)}" -AppDir "${psQuote(appDir)}" -LogPath "${psQuote(logPath)}"'`,
-    '$created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $inner; CurrentDirectory = $env:TEMP }',
+    "$created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $inner; CurrentDirectory = (Join-Path $env:SystemRoot 'System32') }",
     `$line = (Get-Date).ToString('o') + ' [host] launcher: ReturnValue=' + $created.ReturnValue + ' ProcessId=' + $created.ProcessId`,
     `Add-Content -LiteralPath '${psQuote(logPath)}' -Value $line`,
   ].join('\r\n') + '\r\n'

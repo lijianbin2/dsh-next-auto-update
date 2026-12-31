@@ -89,7 +89,7 @@ function Get-Launchers {
 $disabled = New-Object System.Collections.Generic.List[string]
 $exitCode = 0
 
-Write-Log '=== desktop update install start ==='
+Write-Log ('=== desktop update install start (cwd=' + [System.Environment]::CurrentDirectory + ') ===')
 Write-Log "installer: $InstallerPath"
 Write-Log "app dir: $AppDir"
 $before = Get-AsarSize
