@@ -177,8 +177,18 @@ try {
     # 3. Silent install.
     Write-Log 'running installer'
     $proc = Start-Process -FilePath $InstallerPath -ArgumentList '/S' -WindowStyle Hidden -PassThru
-    if (-not $proc.WaitForExit(420000)) { Write-Log 'installer still running after 7 minutes' }
-    else { Write-Log ('installer exit code: ' + $proc.ExitCode) }
+    # A background supervisor (Agents Anywhere / dsh CLI) can restart DSH NEXT
+    # seconds after we end it, re-locking the folder while Setup tries to rename
+    # it. Hold it down by process name only for the duration of Setup: no file
+    # under AppDir is opened or queried here, and taskkill's command line never
+    # mentions AppDir.
+    $killed = 0
+    while (-not $proc.WaitForExit(1000)) {
+      Start-Process -FilePath 'taskkill.exe' -ArgumentList '/IM', '"DSH NEXT.exe"', '/F' -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue
+      $killed++
+    }
+    if ($killed -gt 0) { Write-Log ('suppressed ' + $killed + ' restart check(s) while Setup ran') }
+    Write-Log ('installer exit code: ' + $proc.ExitCode)
 
     $after = $before
     $watchUntil = (Get-Date).AddMinutes(4)

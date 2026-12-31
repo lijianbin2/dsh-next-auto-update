@@ -9,6 +9,11 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Hold DSH NEXT down during Setup**: a background supervisor can restart the
+  app seconds after the install wrapper ends it, re-locking the install folder while
+  Setup renames it (three "Stopped leftover processes" retries in one install). While
+  Setup runs, suppress restarts by process name with taskkill, without opening any
+  file under the install folder.
 - **Install wrapper arguments**: expand `$argsPath` in the launcher's command
   line (single-quoted PowerShell strings do not interpolate variables), so the wrapper
   receives the real config path instead of a literal `$argsPath`.
