@@ -79,6 +79,18 @@ function Get-InstallDirProcesses {
   }
 }
 
+function Test-InstallFolderLocked {
+  # A directory rename fails while any process holds a handle to a file in it.
+  # Probe the two core files exclusively instead of only listing processes.
+  foreach ($path in @($appExe, $appAsar)) {
+    try {
+      $stream = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+      $stream.Close()
+    } catch { return $true }
+  }
+  return $false
+}
+
 function Get-AsarSize {
   if (Test-Path -LiteralPath $appAsar) { return (Get-Item -LiteralPath $appAsar).Length }
   return -1
@@ -157,19 +169,24 @@ try {
     }
   } while ((Get-Date) -lt $appDeadline -and @(Get-AppProcesses).Count -gt 0)
 
-  $left = @(Get-AppProcesses)
-  if ($left.Count -gt 0) { throw ('DSH NEXT is still running: ' + (($left | ForEach-Object { $_.Id }) -join ',')) }
-  # End any remaining executables from the install folder (dsh-cua-windows,
-  # meshcall-router, etc.): a single one of them makes the folder rename fail
-  # with Win32 error 5.
-  foreach ($helper in @(Get-InstallDirProcesses)) {
-    Write-Log ('ending install-dir helper pid ' + $helper.ProcessId + ': ' + $helper.Name)
-    Stop-Process -Id $helper.ProcessId -Force -ErrorAction SilentlyContinue
+  # End the supervisor family too: Agents Anywhere (a child of the DSH NEXT host)
+  # and its meshcall-router / dsh-cua-windows helpers restart or keep files open
+  # under the install folder, which makes Win32 error 5 on folder rename.
+  foreach ($name in @('Agents Anywhere', 'dsh-cua-windows', 'meshcall-router')) {
+    Stop-Process -Name $name -Force -ErrorAction SilentlyContinue
   }
-  Start-Sleep -Seconds 2
-  $locked = @(Get-InstallDirProcesses)
-  if ($locked.Count -gt 0) { Write-Log ('WARNING: still locked by: ' + (($locked | ForEach-Object { $_.Name + '(' + $_.ProcessId + ')' }) -join ', ')) }
-  Write-Log 'install folder should now be free'
+  $lockedAt = 0
+  for ($attempt = 0; $attempt -lt 20; $attempt++) {
+    foreach ($app in @(Get-AppProcesses)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+    foreach ($helper in @(Get-InstallDirProcesses)) {
+      Stop-Process -Id $helper.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+    Stop-Process -Name 'Agents Anywhere' -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 1
+    if (-not (Test-InstallFolderLocked)) { $lockedAt = $attempt + 1; break }
+  }
+  if (Test-InstallFolderLocked) { throw 'install folder is still locked after 20s' }
+  Write-Log ('install folder unlocked after ' + $lockedAt + 's')
 
   if ($DryRun) {
     Write-Log 'dry run: skipping the installer'
