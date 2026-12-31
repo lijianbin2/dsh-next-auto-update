@@ -696,11 +696,18 @@ function spawnInstall(installerPath, appDir, scriptPath, logPath, log) {
   // made the -Command form silently fail to start the wrapper.
   const psQuote = value => String(value).replace(/'/gu, "''")
   const launcherPath = join(launcherDir(), 'run-install.ps1')
+  // Keep the installation directory out of the wrapper's command line: the
+  // installer's lock check reports any process whose command line mentions the
+  // install folder, so pass the paths through a JSON file in launcherDir instead.
   const launcherText = [
     '# Start the detached desktop install wrapper. Written by dsh-next-auto-update.',
     '# The outer spawn ends with this host; the wrapper runs detached.',
     "$ErrorActionPreference = 'Stop'",
-    `$inner = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${psQuote(scriptPath)}" -InstallerPath "${psQuote(installerPath)}" -AppDir "${psQuote(appDir)}" -LogPath "${psQuote(logPath)}"'`,
+    `$launcherHome = '${psQuote(launcherDir())}'`,
+    "$argsPath = Join-Path $launcherHome 'install-args.json'",
+    `$argsJson = @{ InstallerPath = '${psQuote(installerPath)}'; AppDir = '${psQuote(appDir)}'; LogPath = '${psQuote(logPath)}' } | ConvertTo-Json -Compress`,
+    'Set-Content -LiteralPath $argsPath -Value $argsJson -Encoding UTF8',
+    `$inner = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${psQuote(scriptPath)}" -ConfigPath "$argsPath"'`,
     "$created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $inner; CurrentDirectory = (Join-Path $env:SystemRoot 'System32') }",
     `$line = (Get-Date).ToString('o') + ' [host] launcher: ReturnValue=' + $created.ReturnValue + ' ProcessId=' + $created.ProcessId`,
     `Add-Content -LiteralPath '${psQuote(logPath)}' -Value $line`,

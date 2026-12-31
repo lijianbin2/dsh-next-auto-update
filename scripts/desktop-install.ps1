@@ -14,12 +14,25 @@
 # Log: <AppDir>\..\dsh-next-auto-update-install.log  (also passed in)
 
 param(
-  [Parameter(Mandatory = $true)][string] $InstallerPath,
-  [Parameter(Mandatory = $true)][string] $AppDir,
+  [string] $ConfigPath = '',
+  [string] $InstallerPath = '',
+  [string] $AppDir = '',
   [string] $LogPath = '',
   [int] $WaitForAppSeconds = 240,
   [switch] $DryRun
 )
+
+# Paths can arrive in a JSON file so the wrapper's command line never mentions
+# the installation directory (the installer's lock check scans command lines).
+if (-not [string]::IsNullOrWhiteSpace($ConfigPath)) {
+  $config = Get-Content -LiteralPath $ConfigPath -Raw -ErrorAction Stop | ConvertFrom-Json
+  if ([string]::IsNullOrWhiteSpace($InstallerPath)) { $InstallerPath = $config.InstallerPath }
+  if ([string]::IsNullOrWhiteSpace($AppDir)) { $AppDir = $config.AppDir }
+  if ([string]::IsNullOrWhiteSpace($LogPath)) { $LogPath = $config.LogPath }
+}
+if ([string]::IsNullOrWhiteSpace($InstallerPath) -or [string]::IsNullOrWhiteSpace($AppDir)) {
+  throw 'installer path and app dir are required (directly or via -ConfigPath)'
+}
 
 $ErrorActionPreference = 'Continue'
 # This script inherits the Host's working directory, which is the install folder.

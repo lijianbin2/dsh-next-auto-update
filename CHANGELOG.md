@@ -9,6 +9,10 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Install wrapper arguments**: pass installer/app/log paths through
+  `install-args.json` (`-ConfigPath`) instead of putting the installation directory
+  in the wrapper's command line, which the installer's lock check reported as a
+  referencing process.
 - **Install wrapper CWD**: set the wrapper's `CurrentDirectory` to the System32
   directory rather than `$env:TEMP` (which can be empty in the Host environment),
   and log its actual working directory at start for diagnosis.
