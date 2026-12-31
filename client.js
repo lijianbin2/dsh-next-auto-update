@@ -1310,6 +1310,29 @@ window.__ModuleLoader__.load({
       }
 
       /**
+       * Ask the plugin's Host half to install the downloaded package with its
+       * wrapper (which ends every helper executable in the install folder first).
+       * Falls back to the shell's own install step when that route is unavailable.
+       * @returns true when the Host route accepted the install.
+       */
+      async function installViaHost() {
+        try {
+          const response = await fetch('/auto-update/install', {
+            method: 'POST',
+            credentials: 'same-origin',
+            cache: 'no-store',
+          })
+          if (response.ok) {
+            const body = await response.json().catch(() => ({}))
+            return body.ok === true
+          }
+        } catch {
+          // Older Host half without this route.
+        }
+        return false
+      }
+
+      /**
        * Leave the downloaded package to the plugin's Host half, which installs it
        * after releasing the install folder and ends this window on the way. Falling
        * through means that half is not running, so the shell's own install step is
@@ -1318,6 +1341,7 @@ window.__ModuleLoader__.load({
        */
       async function handOverToInstaller(bridge) {
         await delay(45 * 1000)
+        if (await installViaHost()) return
         try {
           await bridge.command({ type: 'install-update' })
         } catch (error) {
@@ -1373,6 +1397,7 @@ window.__ModuleLoader__.load({
         patchApp({ phase: 'installing' })
         rememberInstall(target)
         persist()
+        if (await installViaHost()) return
         try {
           await bridge.command({ type: 'install-update' })
         } catch (error) {

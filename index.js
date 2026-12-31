@@ -29,6 +29,31 @@ const POLL_INTERVAL_MS = 2000
 const MIN_INSTALLER_BYTES = 50 * 1024 * 1024
 
 /**
+ * Locate the newest finished installer in the desktop shell's download directory.
+ * @param updatesDir - the directory containing per-download subfolders.
+ * @param notBefore - ignore files older than this timestamp.
+ * @returns the absolute installer path, or undefined.
+ */
+function findShellInstaller(updatesDir, notBefore = 0) {
+  if (!existsSync(updatesDir)) return undefined
+  let best
+  for (const entry of readdirSync(updatesDir, { withFileTypes: true })) {
+    const directory = entry.isDirectory() ? join(updatesDir, entry.name) : updatesDir
+    let names
+    try { names = readdirSync(directory) } catch { continue }
+    for (const name of names) {
+      if (!/^DSH-.*\.exe$/iu.test(name) || !/windows/iu.test(name)) continue
+      const path = join(directory, name)
+      try {
+        const stats = statSync(path)
+        if (!stats.isFile() || stats.size < MIN_INSTALLER_BYTES || stats.mtimeMs < notBefore) continue
+        if (best === undefined || stats.mtimeMs > best.mtimeMs) best = { path, mtimeMs: stats.mtimeMs }
+      } catch { }
+    }
+  }
+  return best === undefined ? undefined : best.path
+}
+/**
  * Where the sign-in launcher is written: a fixed local directory, never the plugin
  * directory, because that one can live on a removable drive and a Run entry pointing
  * there would fail whenever the drive is absent.
@@ -89,6 +114,7 @@ const AUTOSTART_PATH = '/auto-update/autostart'
 
 /** The loopback route the page calls for DSH NEXT update notes. */
 const ANNOUNCEMENT_PATH = '/auto-update/announcement'
+const INSTALL_PATH = '/auto-update/install'
 
 /** Launchers the wrapper may have disabled when it was killed mid-install. */
 const LAUNCHER_CANDIDATES = [
@@ -479,6 +505,61 @@ function exposeAutostart(ctx, getConnection, executable, log) {
 }
 
 /**
+ * Start the plugin's detached install wrapper against the shell's downloaded
+ * package. DSH's own install step fails with Win32 error 5 while helper
+ * executables under the install folder are running; the wrapper ends them first.
+ * @param ctx - the Host plugin context that carries `webServer`.
+ * @param getConnection - reads the Connection service captured at inject time.
+ * @param scriptPath - `scripts/desktop-install.ps1`.
+ * @param appDir - the installation directory.
+ * @param logPath - the wrapper log path.
+ * @param log - the operation log writer.
+ */
+function exposeInstallRoute(ctx, getConnection, scriptPath, appDir, logPath, log) {
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: INSTALL_PATH,
+    auth: 'required',
+    handler: (req, res, peer) => {
+      const send = (status, body) => {
+        res.writeHead(status, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+        })
+        res.end(JSON.stringify(body))
+      }
+      const denied = connectionAdmission('install', req, peer, getConnection, log)
+      if (denied !== undefined) {
+        log(`install ${req.method} refused: ${denied.reason}`)
+        send(denied.status, { ok: false, reason: denied.reason })
+        return
+      }
+      if (req.method !== 'POST') { send(405, { ok: false, reason: 'method' }); return }
+      const temp = process.env.TEMP ?? join(process.env.USERPROFILE ?? '', 'AppData', 'Local', 'Temp')
+      const dirs = [
+        join(temp, 'dsh-desktop-next-updates'),
+        join(process.env.LOCALAPPDATA ?? '', 'Temp', 'dsh-desktop-next-updates'),
+      ]
+      let installer
+      for (const dir of dirs) {
+        installer = findShellInstaller(dir, Date.now() - 2 * 24 * 60 * 60 * 1000)
+        if (installer !== undefined) break
+      }
+      if (installer === undefined) { send(404, { ok: false, reason: 'installer-not-found' }); return }
+      try {
+        spawnInstall(installer, appDir, scriptPath, logPath, log)
+        log(`install route launched wrapper for ${installer}`)
+        send(200, { ok: true, installer })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        log(`install route failed: ${message}`)
+        send(500, { ok: false, reason: message })
+      }
+    },
+  }), 'auto-update: install route')
+}
+
+/**
  * Expose DSH NEXT update notes through a loopback route, fetched Host-side because
  * the page cannot read the release feed across origins and the GitHub API is
  * rate-limited per shared address.
@@ -677,6 +758,7 @@ export function apply(ctx) {
   // Log first: a silent return here is undiagnosable from the outside.
   log('host half starting')
   const appDir = findAppDir()
+  const scriptPath = join(packageDir, 'scripts', 'desktop-install.ps1')
   const desktopData = existsSync(join(home, 'electron-user-data'))
   log(`app dir: ${appDir ?? 'not found'}; desktop data: ${desktopData}; execPath: ${process.execPath}`)
 
@@ -699,6 +781,7 @@ export function apply(ctx) {
     }
     exposeAutostart(webCtx, () => hostConnection, executable, log)
     exposeAnnouncementRoute(webCtx, () => hostConnection, log)
+    exposeInstallRoute(webCtx, () => hostConnection, scriptPath, appDir, logPath, log)
     log('announcement route ready')
     // One entry lives in the Startup folder. A Run value an earlier build wrote is
     // removed, and a Startup copy that disappeared is restored from the switch record.
@@ -734,7 +817,6 @@ export function apply(ctx) {
     return
   }
   const updatesDir = join(home, 'electron-user-data', 'next-updates')
-  const scriptPath = join(packageDir, 'scripts', 'desktop-install.ps1')
 
   if (!existsSync(scriptPath)) {
     log(`install wrapper missing: ${scriptPath}`)

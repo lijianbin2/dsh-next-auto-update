@@ -9,10 +9,11 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
-- **Install-dir helper processes**: the desktop install wrapper now ends every
-  running executable under the installation folder (such as dsh-cua-windows.exe and
-  meshcall-router.exe), not just DSH NEXT.exe and chrome-bridge hosts. Any one of those
-  helpers locks the folder and makes the Windows installer fail with Win32 error 5.
+- **Reliable app installs**: the panel now asks the plugin's Host half to install
+  downloaded updates through `POST /auto-update/install` instead of falling through to
+  DSH's own installer, which fails with Win32 error 5 while helpers such as
+  dsh-cua-windows.exe or meshcall-router.exe run from the install folder. The install
+  wrapper ends every executable in that folder before running Setup.
 ## 1.6.6
 - **Reconcile refused updates**: at the end of a market pass, any row left failed or
   deferred is checked against the market's installed version. A drain-queued operation
