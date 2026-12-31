@@ -76,7 +76,7 @@ window.__ModuleLoader__.load({
         appDownloading: 'Downloading version {version} — {percent}%',
         appDownloadingUnknown: 'Downloading version {version}…',
         appReady: 'Version {version} is downloaded',
-        appInstalling: 'Installing version {version} — DSH NEXT closes briefly…',
+        appInstalling: 'Installer opened for version {version} — complete it in the dialog…',
         appManual: 'This build updates by hand — open the release page to get version {version}.',
         appError: 'The update could not complete ({reason}).',
         appUnsupported: 'App updates run inside the DSH NEXT desktop app; this window can only update plugins.',
@@ -114,7 +114,7 @@ window.__ModuleLoader__.load({
         reasonBundleInUse: 'In use by a session — restart DSH NEXT, then check again',
         reasonIncompatibleVersion: 'The running DSH does not accept this version',
         pluginManagerMissing: 'Plugin management is unavailable in this window.',
-        appInstallingSoon: 'Handing version {version} to the installer — DSH NEXT closes briefly…',
+        appInstallingSoon: 'Opening the installer for version {version}…',
         announcementTitle: 'Update notes',
         announcementView: 'View update notes',
         announcementLoading: 'Loading update notes…',
@@ -128,7 +128,7 @@ window.__ModuleLoader__.load({
         unknownLabel: 'unknown failure',
         prefPlugins: 'Automatically update installed plugins',
         prefApp: 'Automatically update DSH NEXT',
-        prefAppInstall: 'Install app updates and restart automatically',
+        prefAppInstall: 'Download app updates and open the installer',
         prefPrerelease: 'Include pre-release plugin versions',
         prefAutostart: 'Start DSH NEXT when I sign in',
         autostartUnsupported: 'Start at sign-in is available in the Windows desktop app only.',
@@ -138,7 +138,7 @@ window.__ModuleLoader__.load({
         prefAutostartSilent: 'Start minimized to the taskbar',
         autostartSilentOn: 'Starts minimized: no window opens, and its taskbar button shows it is running.',
         autostartSilentOff: 'Starts with its window open, like a normal launch.',
-        footer: 'A plugin update applies right away; an app update restarts DSH NEXT. Checks run at 00:00, 08:00 and 16:00 daily, or on open if a point was missed; Check now runs anytime.',
+        footer: 'A plugin update applies right away; an app update opens its installer for you to run. Checks run at 00:00, 08:00 and 16:00 daily, or on open if a point was missed; Check now runs anytime.',
         runManual: 'manual',
         runAuto: 'automatic',
         pluginError: 'Plugin updates could not complete: {reason}',
@@ -165,7 +165,7 @@ window.__ModuleLoader__.load({
         appDownloading: '正在下载版本 {version} — {percent}%',
         appDownloadingUnknown: '正在下载版本 {version}…',
         appReady: '版本 {version} 已下载',
-        appInstalling: '正在安装版本 {version}，DSH NEXT 会短暂关闭…',
+        appInstalling: '已打开版本 {version} 的安装包，请在安装窗口中手动完成…',
         appManual: '此安装方式需手动更新，请到发布页下载版本 {version}。',
         appError: '更新未能完成（{reason}）。',
         appUnsupported: '应用自身的更新只在 DSH NEXT 桌面应用中执行；当前窗口只能更新插件。',
@@ -203,7 +203,7 @@ window.__ModuleLoader__.load({
         reasonBundleInUse: '正被某个会话占用 —— 重启 DSH NEXT 后再检查',
         reasonIncompatibleVersion: '当前 DSH 不接受该版本',
         pluginManagerMissing: '当前窗口无法管理插件。',
-        appInstallingSoon: '正在把版本 {version} 交给安装器，DSH NEXT 会短暂关闭…',
+        appInstallingSoon: '正在打开版本 {version} 的安装包…',
         announcementTitle: '更新公告',
         announcementView: '查看更新公告',
         announcementLoading: '正在读取更新公告…',
@@ -217,7 +217,7 @@ window.__ModuleLoader__.load({
         unknownLabel: '未知错误',
         prefPlugins: '自动更新已安装的插件',
         prefApp: '自动更新 DSH NEXT',
-        prefAppInstall: '自动安装应用更新并重启',
+        prefAppInstall: '下载应用更新并打开安装包',
         prefPrerelease: '包含插件的预发布版本',
         prefAutostart: '登录 Windows 时自动启动 DSH NEXT',
         autostartUnsupported: '开机自启仅在 Windows 桌面应用中可用。',
@@ -227,7 +227,7 @@ window.__ModuleLoader__.load({
         prefAutostartSilent: '开机后最小化到任务栏',
         autostartSilentOn: '启动后不弹窗口，直接最小化在任务栏，任务栏按钮可见。',
         autostartSilentOff: '启动时正常打开窗口。',
-        footer: '插件更新立即生效；应用更新会重启 DSH NEXT。每天 00:00、08:00、16:00 自动检查，错过时间点会在打开时补上；「立即检查」随时可用。',
+        footer: '插件更新立即生效；应用更新会下载并打开安装包，由你手动完成安装。每天 00:00、08:00、16:00 自动检查，错过时间点会在打开时补上；「立即检查」随时可用。',
         runManual: '手动',
         runAuto: '自动',
         pluginError: '插件更新未能完成：{reason}',
@@ -1270,9 +1270,8 @@ window.__ModuleLoader__.load({
           patchApp({ phase: 'failedBefore', version })
           return
         }
-        // Without automatic installation the app half only checks: the plugin's
-        // Host half installs whatever the shell downloads, so a download here would
-        // install too. The panel's "download and install" button asks explicitly.
+        // With this switch off the app half only checks; the panel's "download and
+        // open installer" button asks explicitly.
         if (state.prefs.appInstall !== true) {
           patchApp({ phase: 'available', version })
           return
@@ -1310,10 +1309,8 @@ window.__ModuleLoader__.load({
       }
 
       /**
-       * Ask the plugin's Host half to install the downloaded package with its
-       * wrapper (which ends every helper executable in the install folder first).
-       * Falls back to the shell's own install step when that route is unavailable.
-       * @returns true when the Host route accepted the install.
+       * Ask the plugin's Host half to open the downloaded installer for a manual run.
+       * @returns true when the Host opened the installer.
        */
       async function installViaHost() {
         try {
@@ -1333,14 +1330,11 @@ window.__ModuleLoader__.load({
       }
 
       /**
-       * Leave the downloaded package to the plugin's Host half, which installs it
-       * after releasing the install folder and ends this window on the way. Falling
-       * through means that half is not running, so the shell's own install step is
-       * the fallback.
-       * @param bridge - the desktop update bridge.
+       * Open the downloaded installer so the user can complete the update by hand.
+       * No silent install and no 45-second handover wait.
+       * @param bridge - the desktop update bridge, used only as an older-Host fallback.
        */
       async function handOverToInstaller(bridge) {
-        await delay(45 * 1000)
         if (await installViaHost()) return
         try {
           await bridge.command({ type: 'install-update' })

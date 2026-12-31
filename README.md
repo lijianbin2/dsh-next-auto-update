@@ -2,7 +2,7 @@
 
 A left-sidebar page for DeepSeek Harness (DSH) that keeps the harness current:
 when DSH NEXT opens, it updates every registry-installed plugin, then updates
-DSH NEXT itself — check, download the signed installer, install, restart.
+DSH NEXT itself — check, download the signed installer, and open it for a manual run.
 
 ![The Auto update page: app status, plugin rows, and preferences](assets/screenshots/panel.png)
 
@@ -23,44 +23,28 @@ DSH NEXT itself — check, download the signed installer, install, restart.
    apply. When that API is absent, the pass falls back to the `pluginManager` Remote.
    Bundles DSH owns, such as `dshmarket`, and local or Git installs are left alone.
 2. **DSH NEXT.** Inside the desktop window it drives the shell's own updater
-   (`window.desktopNext.command`): `check-updates`, then `download-update`, then —
-   when the download is ready — `install-update`, which installs the official
-   package and restarts the app. Portable and Linux builds have no in-app
+   (`window.desktopNext.command`): `check-updates`, then `download-update`. When the
+   download is ready, the plugin's Host half opens the downloaded installer for you
+   to run by hand — no silent install. Portable and Linux builds have no in-app
    installer; their row offers the release page instead.
 
 Two further rules guard the app half: a version the app already runs is never
-installed again (the shell's comparison can otherwise offer the running release),
+offered again (the shell's comparison can otherwise offer the running release),
 and a release whose install did not take effect is not retried automatically — the
 panel keeps it visible with **Install again**.
 
 ### How the app update is installed
 
-The shell's own install step cannot replace its folder while another process runs
-`DSH NEXT.exe` from inside it — Chrome's chrome-bridge native-messaging host does,
-and Chrome recreates it within seconds, so a Windows update used to fail with
-"system error 5" until Chrome was closed by hand.
+Windows refuses to replace the install folder while a process runs an executable
+from inside it, so a silent install can fail with "system error 5" even after
+ending DSH NEXT. Instead, the plugin opens the official installer in a normal
+window once the shell finishes downloading it: you close the running app and
+complete the setup dialog yourself. The download stays in the shell's own update
+directory; the plugin does not copy it elsewhere or run it silently.
 
-The plugin's Host half installs the downloaded package itself: when the shell
-finishes downloading a release, `scripts/desktop-install.ps1` starts detached,
-temporarily takes the chrome-bridge launcher out of service (so the host cannot
-come back), ends the app, runs the official installer silently, restores the
-launcher and reopens the app. The browser half only checks and downloads. The
-manual **Install and restart** button still uses the shell's own step, so it needs
-the install folder free; the automatic path does not.
-
-This automatic install is Windows-only: the wrapper is PowerShell over
-`Win32_Process`, and the folder lock it works around is Windows-specific. On other
-platforms the Host half logs that it is not running and the browser half leaves the
-install step to the shell.
-
-The panel's **Check now** runs the same pass at any time. A launch run fires
-shortly after the page loads, once per window session, so reloading the panel
-does not repeat it. While the app stays open, one hour
-without input (or in the background) triggers one more check, no more often
-than once an hour. An interrupted pass (a reload during the
-run) resumes after 90 seconds. Before any automatic pass the plugin asks the
-schedule Remote whether a task is running or due within five minutes; if so it
-defers, so a plugin swap cannot pull the adapter out from under a task.
+The panel's **Check now** runs the same pass at any time. Automatic checks run at
+00:00, 08:00 and 16:00 local time; if the app opens after a point with no completed
+check, it catches up immediately, and an interrupted pass resumes after 90 seconds.
 Preferences and the last report live in the window's local storage, and two DSH
 windows cannot run a pass at the same time.
 
@@ -149,7 +133,7 @@ an ordinary browser the card says so and only plugins are updated.
 ## 中文
 
 左侧栏「自动更新」页：打开 DSH NEXT 时，先把所有从注册表安装的插件更新到最新兼容版本，
-再更新 DSH NEXT 自身——检查、下载官方安装包、安装并重启。插件逐个安装，行内显示
+再更新 DSH NEXT 自身——检查、下载官方安装包并打开它，由你手动完成安装。插件逐个安装，行内显示
 「正在核对版本 / 正在移除旧版本 / 正在安装新版本」；被 Host 回滚的失败会写明回滚到的版本。
 「立即检查」可随时手动跑一次。自动检查按本地时间 00:00、08:00、16:00 三次进行；若应用在某个时间点之后才打开、而该时间点还没有成功检查过，就立刻补跑一次，跑完后排下一个时间点。中断的轮次 90 秒后续跑。
 

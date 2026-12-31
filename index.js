@@ -505,17 +505,13 @@ function exposeAutostart(ctx, getConnection, executable, log) {
 }
 
 /**
- * Start the plugin's detached install wrapper against the shell's downloaded
- * package. DSH's own install step fails with Win32 error 5 while helper
- * executables under the install folder are running; the wrapper ends them first.
+ * Open the shell's downloaded installer so the user can run it by hand. No silent
+ * install: the setup dialog guides the shutdown, folder replacement and restart.
  * @param ctx - the Host plugin context that carries `webServer`.
  * @param getConnection - reads the Connection service captured at inject time.
- * @param scriptPath - `scripts/desktop-install.ps1`.
- * @param appDir - the installation directory.
- * @param logPath - the wrapper log path.
  * @param log - the operation log writer.
  */
-function exposeInstallRoute(ctx, getConnection, scriptPath, appDir, logPath, log) {
+function exposeInstallRoute(ctx, getConnection, log) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: INSTALL_PATH,
@@ -547,8 +543,16 @@ function exposeInstallRoute(ctx, getConnection, scriptPath, appDir, logPath, log
       }
       if (installer === undefined) { send(404, { ok: false, reason: 'installer-not-found' }); return }
       try {
-        spawnInstall(installer, appDir, scriptPath, logPath, log)
-        log(`install route launched wrapper for ${installer}`)
+        const quoted = installer.replace(/'/gu, "''")
+        const launcher = `$ErrorActionPreference = 'Stop'; Start-Process -FilePath '${quoted}'`
+        const child = spawn(powershellPath(), [
+          '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', launcher,
+        ], { stdio: 'ignore', windowsHide: true })
+        child.on('error', (error) => {
+          log(`installer open failed: ${error instanceof Error ? error.message : String(error)}`)
+        })
+        child.unref()
+        log(`install route opened installer for manual run: ${installer}`)
         send(200, { ok: true, installer })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
@@ -682,59 +686,6 @@ function powershellPath() {
 }
 
 /**
- * Start the install wrapper outside this process tree, so it survives the app the
- * wrapper has to close.
- * @param installerPath - the downloaded package to install.
- * @param appDir - the DSH NEXT installation directory.
- * @param scriptPath - `scripts/desktop-install.ps1`.
- * @param logPath - the file the wrapper appends to.
- * @param log - the operation log writer.
- */
-function spawnInstall(installerPath, appDir, scriptPath, logPath, log) {
-  // Write a standalone launcher script instead of passing a long quoted
-  // command to powershell -Command: nested quotes and the Host environment
-  // made the -Command form silently fail to start the wrapper.
-  const psQuote = value => String(value).replace(/'/gu, "''")
-  const launcherPath = join(launcherDir(), 'run-install.ps1')
-  // Keep the installation directory out of the wrapper's command line: the
-  // installer's lock check reports any process whose command line mentions the
-  // install folder, so pass the paths through a JSON file in launcherDir instead.
-  const launcherText = [
-    '# Start the detached desktop install wrapper. Written by dsh-next-auto-update.',
-    '# The outer spawn ends with this host; the wrapper runs detached.',
-    "$ErrorActionPreference = 'Stop'",
-    `$launcherHome = '${psQuote(launcherDir())}'`,
-    "$argsPath = Join-Path $launcherHome 'install-args.json'",
-    `$argsJson = @{ InstallerPath = '${psQuote(installerPath)}'; AppDir = '${psQuote(appDir)}'; LogPath = '${psQuote(logPath)}' } | ConvertTo-Json -Compress`,
-    'Set-Content -LiteralPath $argsPath -Value $argsJson -Encoding UTF8',
-    `$inner = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${psQuote(scriptPath)}" -ConfigPath "' + $argsPath + '"'`,
-    "$created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $inner; CurrentDirectory = (Join-Path $env:SystemRoot 'System32') }",
-    `$line = (Get-Date).ToString('o') + ' [host] launcher: ReturnValue=' + $created.ReturnValue + ' ProcessId=' + $created.ProcessId`,
-    `Add-Content -LiteralPath '${psQuote(logPath)}' -Value $line`,
-  ].join('\r\n') + '\r\n'
-  mkdirSync(launcherDir(), { recursive: true })
-  writeFileSync(launcherPath, launcherText, 'utf8')
-  const child = spawn(powershellPath(), [
-    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-    '-File', launcherPath,
-  ], {
-    // detached: true makes powershell fail silently in this Host environment;
-    // the wrapper itself is created through Win32_Process.Create, so it is
-    // already independent of this process and of the Host.
-    stdio: 'ignore',
-    windowsHide: true,
-  })
-  child.on('error', (error) => {
-    log(`install launcher could not start: ${error instanceof Error ? error.message : String(error)}`)
-  })
-  child.on('exit', (code) => {
-    if (code !== 0 && code !== null) log(`install launcher exited with code ${code}`)
-  })
-  child.unref()
-  log(`install launcher spawned: pid ${child.pid ?? 'unknown'}; script ${launcherPath}`)
-}
-
-/**
  * Locate the DSH NEXT installation directory, or undefined when this is not the
  * packaged desktop app. The Host's own `DSH_INSTALL_DIR` is not guaranteed, so the
  * executable's neighbourhood is searched as well.
@@ -778,7 +729,6 @@ export function apply(ctx) {
   // Log first: a silent return here is undiagnosable from the outside.
   log('host half starting')
   const appDir = findAppDir()
-  const scriptPath = join(packageDir, 'scripts', 'desktop-install.ps1')
   const desktopData = existsSync(join(home, 'electron-user-data'))
   log(`app dir: ${appDir ?? 'not found'}; desktop data: ${desktopData}; execPath: ${process.execPath}`)
 
@@ -801,7 +751,7 @@ export function apply(ctx) {
     }
     exposeAutostart(webCtx, () => hostConnection, executable, log)
     exposeAnnouncementRoute(webCtx, () => hostConnection, log)
-    exposeInstallRoute(webCtx, () => hostConnection, scriptPath, appDir, logPath, log)
+    exposeInstallRoute(webCtx, () => hostConnection, log)
     log('announcement route ready')
     // One entry lives in the Startup folder. A Run value an earlier build wrote is
     // removed, and a Startup copy that disappeared is restored from the switch record.
@@ -826,8 +776,7 @@ export function apply(ctx) {
     log('autostart route ready')
   })
 
-  // The wrapper is PowerShell plus Win32_Process, and the folder lock it works
-  // around is Windows-only; other platforms keep the shell's own install step.
+  // Opening the installer is Windows-only; other platforms use the shell's own step.
   if (process.platform !== 'win32') {
     log(`platform ${process.platform}: installer watcher not started`)
     return
@@ -837,11 +786,6 @@ export function apply(ctx) {
     return
   }
   const updatesDir = join(home, 'electron-user-data', 'next-updates')
-
-  if (!existsSync(scriptPath)) {
-    log(`install wrapper missing: ${scriptPath}`)
-    return
-  }
 
   restoreLaunchers(log)
 
@@ -856,15 +800,22 @@ export function apply(ctx) {
       const installer = findFreshInstaller(updatesDir, startedAt, stable, 3)
       if (installer === undefined) return
       fired = true
-      log(`installing ${installer}`)
+      log(`opening installer for manual run: ${installer}`)
       try {
-        spawnInstall(installer, appDir, scriptPath, logPath, log)
+        const quoted = installer.replace(/'/gu, "''")
+        const launcher = `$ErrorActionPreference = 'Stop'; Start-Process -FilePath '${quoted}'`
+        const child = spawn(powershellPath(), [
+          '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', launcher,
+        ], { stdio: 'ignore', windowsHide: true })
+        child.on('error', (error) => {
+          log(`installer open failed: ${error instanceof Error ? error.message : String(error)}`)
+        })
+        child.unref()
       } catch (error) {
         fired = false
-        log(`could not start the install wrapper: ${error instanceof Error ? error.message : String(error)}`)
+        log(`could not open installer: ${error instanceof Error ? error.message : String(error)}`)
       }
     }, POLL_INTERVAL_MS)
     return () => { clearInterval(timer) }
   }, 'auto-update: installer watcher')
 }
-
