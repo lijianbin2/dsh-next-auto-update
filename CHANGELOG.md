@@ -7,12 +7,11 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闂?no npm publish and no Git tag are involved.
 
-## Unreleased
-
+## 1.6.7
 - **Manual app install**: app updates download to the shell's own update directory,
   then a standalone script ends DSH NEXT and its supervisor/helper processes, waits for
   the install folder to unlock, and opens the installer window for you to complete by
-  hand — no silent /S install. Update labels and docs to match.
+  hand 鈥?no silent /S install. Update labels and docs to match.
 
 ## 1.6.6
 - **Reconcile refused updates**: at the end of a market pass, any row left failed or
@@ -25,8 +24,8 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 - **Compact update notes**: the announcement preview is capped at 120 px instead of
   420 px, with the Expand all button offered for anything over 240 characters.
 - **Market refusal diagnostics**: when the market rejects an update request,
-  the panel re-checks the installed version first 閳?a drain-queued operation may already
-  have completed in the background 閳?and otherwise shows the market's failure message,
+  the panel re-checks the installed version first 闁?a drain-queued operation may already
+  have completed in the background 闁?and otherwise shows the market's failure message,
   code or error instead of a generic refusal.
 ## 1.6.4
 - **Market drain policy**: send `busyPolicy: 'drain'` on market update requests when
