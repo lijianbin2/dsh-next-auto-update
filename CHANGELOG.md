@@ -9,6 +9,9 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Detached install launcher**: write a standalone `run-install.ps1` under
+  the launcher directory and start it with `powershell -File`, replacing the long
+  `-Command` string that silently failed to launch the install wrapper from the Host.
 - **Reliable app installs**: the panel now asks the plugin's Host half to install
   downloaded updates through `POST /auto-update/install` instead of falling through to
   DSH's own installer, which fails with Win32 error 5 while helpers such as

@@ -691,16 +691,26 @@ function powershellPath() {
  * @param log - the operation log writer.
  */
 function spawnInstall(installerPath, appDir, scriptPath, logPath, log) {
-  const inner = `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${scriptPath}"`
-    + ` -InstallerPath "${installerPath}" -AppDir "${appDir}" -LogPath "${logPath}"`
-  const quoted = inner.replace(/'/gu, "''")
-  // The launcher records its own WMI result in the same log, so a create that
-  // fails cannot look like silence.
-  const launcher = `$ErrorActionPreference = 'Stop'`
-    + `; $created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${quoted}' }`
-    + `; Add-Content -LiteralPath '${logPath.replace(/'/gu, "''")}'`
-    + ` -Value ((Get-Date).ToString('o') + ' [host] launcher: ReturnValue=' + $created.ReturnValue + ' ProcessId=' + $created.ProcessId)`
-  const child = spawn(powershellPath(), ['-NoProfile', '-NonInteractive', '-Command', launcher], {
+  // Write a standalone launcher script instead of passing a long quoted
+  // command to powershell -Command: nested quotes and the Host environment
+  // made the -Command form silently fail to start the wrapper.
+  const psQuote = value => String(value).replace(/'/gu, "''")
+  const launcherPath = join(launcherDir(), 'run-install.ps1')
+  const launcherText = [
+    '# Start the detached desktop install wrapper. Written by dsh-next-auto-update.',
+    '# The outer spawn ends with this host; the wrapper runs detached.',
+    "$ErrorActionPreference = 'Stop'",
+    `$inner = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${psQuote(scriptPath)}" -InstallerPath "${psQuote(installerPath)}" -AppDir "${psQuote(appDir)}" -LogPath "${psQuote(logPath)}"'`,
+    '$created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $inner }',
+    `$line = (Get-Date).ToString('o') + ' [host] launcher: ReturnValue=' + $created.ReturnValue + ' ProcessId=' + $created.ProcessId`,
+    `Add-Content -LiteralPath '${psQuote(logPath)}' -Value $line`,
+  ].join('\r\n') + '\r\n'
+  mkdirSync(launcherDir(), { recursive: true })
+  writeFileSync(launcherPath, launcherText, 'utf8')
+  const child = spawn(powershellPath(), [
+    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+    '-File', launcherPath,
+  ], {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
@@ -712,6 +722,7 @@ function spawnInstall(installerPath, appDir, scriptPath, logPath, log) {
     if (code !== 0 && code !== null) log(`install launcher exited with code ${code}`)
   })
   child.unref()
+  log(`install launcher spawned: pid ${child.pid ?? 'unknown'}; script ${launcherPath}`)
 }
 
 /**
