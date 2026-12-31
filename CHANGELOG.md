@@ -9,10 +9,10 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
-- **Manual app install**: app updates now download to the shell's own update
-  directory and open the installer window for you to run by hand, instead of a silent
-  /S install. Remove the detached silent install wrapper and its launcher machinery;
-  update labels and docs to match.
+- **Manual app install**: app updates download to the shell's own update directory,
+  then a standalone script ends DSH NEXT and its supervisor/helper processes, waits for
+  the install folder to unlock, and opens the installer window for you to complete by
+  hand — no silent /S install. Update labels and docs to match.
 - **Clean install shutdown**: before running Setup, the wrapper also ends the
   Agents Anywhere / meshcall-router / dsh-cua-windows supervisor family and verifies
   the install folder is free by probing DSH NEXT.exe and app.asar exclusively.

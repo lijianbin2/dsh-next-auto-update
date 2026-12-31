@@ -24,8 +24,9 @@ DSH NEXT itself — check, download the signed installer, and open it for a manu
    Bundles DSH owns, such as `dshmarket`, and local or Git installs are left alone.
 2. **DSH NEXT.** Inside the desktop window it drives the shell's own updater
    (`window.desktopNext.command`): `check-updates`, then `download-update`. When the
-   download is ready, the plugin's Host half opens the downloaded installer for you
-   to run by hand — no silent install. Portable and Linux builds have no in-app
+   download is ready, the plugin's Host half closes DSH NEXT and its supervisor
+   processes, waits for the install folder to unlock, and opens the downloaded
+   installer for you to complete by hand — no silent install. Portable and Linux builds have no in-app
    installer; their row offers the release page instead.
 
 Two further rules guard the app half: a version the app already runs is never
@@ -36,11 +37,12 @@ panel keeps it visible with **Install again**.
 ### How the app update is installed
 
 Windows refuses to replace the install folder while a process runs an executable
-from inside it, so a silent install can fail with "system error 5" even after
-ending DSH NEXT. Instead, the plugin opens the official installer in a normal
-window once the shell finishes downloading it: you close the running app and
-complete the setup dialog yourself. The download stays in the shell's own update
-directory; the plugin does not copy it elsewhere or run it silently.
+from inside it, so setup fails with "system error 5" unless DSH NEXT, its
+Agents Anywhere supervisor and their helper processes are all ended first. Once
+the shell finishes downloading, a standalone script ends those processes, waits
+for the install folder to unlock, and opens the official installer in a normal
+window for you to complete by hand — no silent `/S` install. The download stays
+in the shell's own update directory; the plugin does not copy it elsewhere.
 
 The panel's **Check now** runs the same pass at any time. Automatic checks run at
 00:00, 08:00 and 16:00 local time; if the app opens after a point with no completed

@@ -505,13 +505,43 @@ function exposeAutostart(ctx, getConnection, executable, log) {
 }
 
 /**
+ * Start the standalone script that ends DSH NEXT and its supervisor family,
+ * waits for the install folder to unlock, and opens the installer window.
+ * @param installerPath - the downloaded installer to display.
+ * @param scriptPath - `scripts/open-installer.ps1`.
+ * @param log - the operation log writer.
+ */
+function openInstallerAfterShutdown(installerPath, scriptPath, log) {
+  const psQuote = value => String(value).replace(/'/gu, "''")
+  const launcherPath = join(launcherDir(), 'open-installer-launch.ps1')
+  const launcherText = [
+    "$ErrorActionPreference = 'Stop'",
+    `$inner = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${psQuote(scriptPath)}" -InstallerPath "${psQuote(installerPath)}"'`,
+    "$created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $inner; CurrentDirectory = (Join-Path $env:SystemRoot 'System32') }",
+    "$line = (Get-Date).ToString('o') + ' [host] open-installer launcher: ReturnValue=' + $created.ReturnValue + ' ProcessId=' + $created.ProcessId",
+    `Add-Content -LiteralPath '${psQuote(join(launcherDir(), 'open-installer-launch.log'))}' -Value $line`,
+  ].join('\r\n') + '\r\n'
+  mkdirSync(launcherDir(), { recursive: true })
+  writeFileSync(launcherPath, launcherText, 'utf8')
+  const child = spawn(powershellPath(), [
+    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+    '-File', launcherPath,
+  ], { stdio: 'ignore', windowsHide: true })
+  child.on('error', (error) => {
+    log(`open-installer launcher failed: ${error instanceof Error ? error.message : String(error)}`)
+  })
+  child.unref()
+  log(`open-installer launcher spawned: pid ${child.pid ?? 'unknown'}; installer ${installerPath}`)
+}
+
+/**
  * Open the shell's downloaded installer so the user can run it by hand. No silent
  * install: the setup dialog guides the shutdown, folder replacement and restart.
  * @param ctx - the Host plugin context that carries `webServer`.
  * @param getConnection - reads the Connection service captured at inject time.
  * @param log - the operation log writer.
  */
-function exposeInstallRoute(ctx, getConnection, log) {
+function exposeInstallRoute(ctx, getConnection, scriptPath, log) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: INSTALL_PATH,
@@ -543,16 +573,7 @@ function exposeInstallRoute(ctx, getConnection, log) {
       }
       if (installer === undefined) { send(404, { ok: false, reason: 'installer-not-found' }); return }
       try {
-        const quoted = installer.replace(/'/gu, "''")
-        const launcher = `$ErrorActionPreference = 'Stop'; Start-Process -FilePath '${quoted}'`
-        const child = spawn(powershellPath(), [
-          '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', launcher,
-        ], { stdio: 'ignore', windowsHide: true })
-        child.on('error', (error) => {
-          log(`installer open failed: ${error instanceof Error ? error.message : String(error)}`)
-        })
-        child.unref()
-        log(`install route opened installer for manual run: ${installer}`)
+        openInstallerAfterShutdown(installer, scriptPath, log)
         send(200, { ok: true, installer })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
@@ -716,6 +737,7 @@ export function apply(ctx) {
   const home = process.env.DSH_HOME ?? join(process.env.USERPROFILE ?? '', '.dsh')
   const logDir = join(home, 'logs')
   const logPath = join(logDir, 'next-auto-update-install.log')
+  const scriptPath = join(packageDir, 'scripts', 'open-installer.ps1')
 
   const log = (message) => {
     try {
@@ -751,7 +773,7 @@ export function apply(ctx) {
     }
     exposeAutostart(webCtx, () => hostConnection, executable, log)
     exposeAnnouncementRoute(webCtx, () => hostConnection, log)
-    exposeInstallRoute(webCtx, () => hostConnection, log)
+    exposeInstallRoute(webCtx, () => hostConnection, scriptPath, log)
     log('announcement route ready')
     // One entry lives in the Startup folder. A Run value an earlier build wrote is
     // removed, and a Startup copy that disappeared is restored from the switch record.
@@ -802,15 +824,7 @@ export function apply(ctx) {
       fired = true
       log(`opening installer for manual run: ${installer}`)
       try {
-        const quoted = installer.replace(/'/gu, "''")
-        const launcher = `$ErrorActionPreference = 'Stop'; Start-Process -FilePath '${quoted}'`
-        const child = spawn(powershellPath(), [
-          '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', launcher,
-        ], { stdio: 'ignore', windowsHide: true })
-        child.on('error', (error) => {
-          log(`installer open failed: ${error instanceof Error ? error.message : String(error)}`)
-        })
-        child.unref()
+        openInstallerAfterShutdown(installer, scriptPath, log)
       } catch (error) {
         fired = false
         log(`could not open installer: ${error instanceof Error ? error.message : String(error)}`)
