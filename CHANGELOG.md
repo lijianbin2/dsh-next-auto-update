@@ -7,6 +7,12 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闂?no npm publish and no Git tag are involved.
 
+## Unreleased
+
+- **Install-dir helper processes**: the desktop install wrapper now ends every
+  running executable under the installation folder (such as dsh-cua-windows.exe and
+  meshcall-router.exe), not just DSH NEXT.exe and chrome-bridge hosts. Any one of those
+  helpers locks the folder and makes the Windows installer fail with Win32 error 5.
 ## 1.6.6
 - **Reconcile refused updates**: at the end of a market pass, any row left failed or
   deferred is checked against the market's installed version. A drain-queued operation

@@ -48,6 +48,15 @@ function Get-AppProcesses {
   }
 }
 
+function Get-InstallDirProcesses {
+  # The installer replaces the folder by renaming it, so ANY running executable
+  # under it locks the directory — not only DSH NEXT.exe and chrome-bridge, but
+  # helpers like dsh-cua-windows.exe and meshcall-router.exe too.
+  Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.ExecutablePath -and $_.ExecutablePath.StartsWith($AppDir, [System.StringComparison]::OrdinalIgnoreCase)
+  }
+}
+
 function Get-AsarSize {
   if (Test-Path -LiteralPath $appAsar) { return (Get-Item -LiteralPath $appAsar).Length }
   return -1
@@ -128,7 +137,16 @@ try {
 
   $left = @(Get-AppProcesses)
   if ($left.Count -gt 0) { throw ('DSH NEXT is still running: ' + (($left | ForEach-Object { $_.Id }) -join ',')) }
+  # End any remaining executables from the install folder (dsh-cua-windows,
+  # meshcall-router, etc.): a single one of them makes the folder rename fail
+  # with Win32 error 5.
+  foreach ($helper in @(Get-InstallDirProcesses)) {
+    Write-Log ('ending install-dir helper pid ' + $helper.ProcessId + ': ' + $helper.Name)
+    Stop-Process -Id $helper.ProcessId -Force -ErrorAction SilentlyContinue
+  }
   Start-Sleep -Seconds 2
+  $locked = @(Get-InstallDirProcesses)
+  if ($locked.Count -gt 0) { Write-Log ('WARNING: still locked by: ' + (($locked | ForEach-Object { $_.Name + '(' + $_.ProcessId + ')' }) -join ', ')) }
   Write-Log 'install folder should now be free'
 
   if ($DryRun) {
