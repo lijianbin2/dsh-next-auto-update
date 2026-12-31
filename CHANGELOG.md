@@ -13,42 +13,7 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
   then a standalone script ends DSH NEXT and its supervisor/helper processes, waits for
   the install folder to unlock, and opens the installer window for you to complete by
   hand — no silent /S install. Update labels and docs to match.
-- **Clean install shutdown**: before running Setup, the wrapper also ends the
-  Agents Anywhere / meshcall-router / dsh-cua-windows supervisor family and verifies
-  the install folder is free by probing DSH NEXT.exe and app.asar exclusively.
-- **Hold DSH NEXT down during Setup**: a background supervisor can restart the
-  app seconds after the install wrapper ends it, re-locking the install folder while
-  Setup renames it (three "Stopped leftover processes" retries in one install). While
-  Setup runs, suppress restarts by process name with taskkill, without opening any
-  file under the install folder.
-- **Install wrapper arguments**: expand `$argsPath` in the launcher's command
-  line (single-quoted PowerShell strings do not interpolate variables), so the wrapper
-  receives the real config path instead of a literal `$argsPath`.
-- **Install wrapper arguments**: pass installer/app/log paths through
-  `install-args.json` (`-ConfigPath`) instead of putting the installation directory
-  in the wrapper's command line, which the installer's lock check reported as a
-  referencing process.
-- **Install wrapper CWD**: set the wrapper's `CurrentDirectory` to the System32
-  directory rather than `$env:TEMP` (which can be empty in the Host environment),
-  and log its actual working directory at start for diagnosis.
-- **Windows PowerShell 5.1 compatibility**: replace the `??` operator in the
-  install wrapper's working-directory change; the wrapper runs under Windows
-  PowerShell 5.1, where `??` is a parse error that stopped it before it logged anything.
-- **Install-folder lock by the wrapper itself**: the install wrapper inherited
-  the Host's working directory (the install folder), which Windows refuses to rename.
-  It now switches to the Windows directory at start, the launcher creates the wrapper
-  with `CurrentDirectory = $env:TEMP`, and Setup runs hidden.
-- **Detached install launcher**: drop `detached: true` from the launcher spawn;
-  in this Host environment it made PowerShell fail silently before it could start
-  the wrapper. The wrapper is already created independently via Win32_Process.Create.
-- **Detached install launcher**: write a standalone `run-install.ps1` under
-  the launcher directory and start it with `powershell -File`, replacing the long
-  `-Command` string that silently failed to launch the install wrapper from the Host.
-- **Reliable app installs**: the panel now asks the plugin's Host half to install
-  downloaded updates through `POST /auto-update/install` instead of falling through to
-  DSH's own installer, which fails with Win32 error 5 while helpers such as
-  dsh-cua-windows.exe or meshcall-router.exe run from the install folder. The install
-  wrapper ends every executable in that folder before running Setup.
+
 ## 1.6.6
 - **Reconcile refused updates**: at the end of a market pass, any row left failed or
   deferred is checked against the market's installed version. A drain-queued operation
