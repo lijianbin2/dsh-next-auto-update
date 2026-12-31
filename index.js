@@ -711,7 +711,9 @@ function spawnInstall(installerPath, appDir, scriptPath, logPath, log) {
     '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
     '-File', launcherPath,
   ], {
-    detached: true,
+    // detached: true makes powershell fail silently in this Host environment;
+    // the wrapper itself is created through Win32_Process.Create, so it is
+    // already independent of this process and of the Host.
     stdio: 'ignore',
     windowsHide: true,
   })

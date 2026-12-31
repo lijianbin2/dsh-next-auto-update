@@ -9,6 +9,9 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Detached install launcher**: drop `detached: true` from the launcher spawn;
+  in this Host environment it made PowerShell fail silently before it could start
+  the wrapper. The wrapper is already created independently via Win32_Process.Create.
 - **Detached install launcher**: write a standalone `run-install.ps1` under
   the launcher directory and start it with `powershell -File`, replacing the long
   `-Command` string that silently failed to launch the install wrapper from the Host.
