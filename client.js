@@ -812,6 +812,7 @@ window.__ModuleLoader__.load({
         try {
           response = await fetch(path, {
             cache: 'no-store',
+            signal: AbortSignal.timeout(15000),
             ...(init ?? {}),
           })
         } catch {
@@ -961,7 +962,7 @@ window.__ModuleLoader__.load({
           // The market allows one public operation at a time. A drain-queued
           // operation for the previous package still holds that slot, so wait for
           // it to settle before submitting this one instead of skipping the row.
-          const startDeadline = Date.now() + 15 * 60 * 1000
+          const startDeadline = Date.now() + 3 * 60 * 1000
           let started
           let settled = false
           for (;;) {
@@ -989,6 +990,15 @@ window.__ModuleLoader__.load({
               || started.error === 'another public update operation is already running'
               || started.httpStatus === 409
             if (busy) {
+              // A drain-queued operation from another surface may have installed
+              // this package already; settle immediately rather than waiting out
+              // the busy window.
+              const actual = await marketInstalledVersion(updatePath, name)
+              if (actual !== null && compareVersions(actual, pkg.installedVersion ?? '0') > 0) {
+                patchPlugin(name, { status: 'updated', to: actual, step: null })
+                settled = true
+                break
+              }
               if (Date.now() > startDeadline) {
                 patchPlugin(name, { status: 'skipped', reason: 'market-busy', step: null })
                 settled = true
@@ -1014,10 +1024,17 @@ window.__ModuleLoader__.load({
             continue
           }
           patchPlugin(name, { status: 'updating', step: null })
-          const deadline = Date.now() + 15 * 60 * 1000
+          const deadline = Date.now() + 3 * 60 * 1000
           for (;;) {
             const operation = await marketApi(`${operationPath}?operationId=${encodeURIComponent(operationId)}`)
             const state = operation !== undefined && typeof operation.state === 'string' ? operation.state : ''
+            if (state !== 'succeeded' && state !== 'failed' && state !== 'cancelled' && state !== 'rolled-back') {
+              const actual = await marketInstalledVersion(updatePath, name)
+              if (actual !== null && compareVersions(actual, pkg.installedVersion ?? '0') > 0) {
+                patchPlugin(name, { status: 'updated', to: actual, step: null })
+                break
+              }
+            }
             if (['succeeded', 'failed', 'cancelled', 'rolled-back'].includes(state)) {
               if (state === 'succeeded') {
                 const version = typeof operation.installedVersion === 'string'

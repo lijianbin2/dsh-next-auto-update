@@ -9,6 +9,10 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **Bounded market waits**: cap market API requests at 15 seconds and busy/operation
+  waits at 3 minutes (down from 15), and check the single-package installed version
+  while waiting so a background completion settles the row immediately instead of
+  leaving the panel in "checking".
 - **All sessions in sidebar**: a new "Always show all sessions in the sidebar"
   option automatically clicks the workspace's "show remaining sessions" buttons whenever
   they appear, so DSH's 5-session in-memory watermark does not collapse the list on
