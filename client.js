@@ -847,6 +847,35 @@ window.__ModuleLoader__.load({
       }
 
       /**
+       * Reconcile failed or deferred rows against the market's installed version.
+       * A drain-queued operation often finishes after our POST was refused, so a
+       * one-time check at the end of the pass can still show a stale failure.
+       * @param updatePath - the market's update endpoint (for single-package reads).
+       * @returns whether any row's status changed.
+       */
+      async function reconcileMarketRows(updatePath) {
+        const pending = state.plugins.filter(row =>
+          row.status === 'failed' || (row.status === 'skipped' && row.reason === 'market-busy'))
+        if (pending.length === 0) return false
+        let changed = false
+        await Promise.all(pending.map(async row => {
+          const actual = await marketInstalledVersion(updatePath, row.name)
+          if (actual === null) return
+          const target = typeof row.to === 'string' ? row.to : null
+          const reason = row.reason === 'market-busy' ? null : row.reason
+          if (target !== null && compareVersions(actual, target) >= 0) {
+            patchPlugin(row.name, { status: 'current', to: actual, reason, note: null })
+            changed = true
+          } else if (compareVersions(actual, row.from ?? '0') > 0) {
+            patchPlugin(row.name, { status: 'updated', to: actual, reason, note: null })
+            changed = true
+          }
+        }))
+        if (changed) persist()
+        return changed
+      }
+
+      /**
        * Update plugins through the market's own API — the same operation its
        * "点击更新" button performs. This owns compatibility checks, rollback and
        * agent-drain waiting, so the market and its own plugins can be updated
@@ -1018,22 +1047,7 @@ window.__ModuleLoader__.load({
         for (const row of state.plugins) {
           if (row.status === 'checking') patchPlugin(row.name, { status: 'current', to: row.from })
         }
-        // Final reconciliation: a drain-queued operation can finish in the
-        // background and refuse our HTTP request at the same time, so any row
-        // left failed or deferred is checked against the market's installed
-        // version before the panel reports a refusal.
-        await Promise.all(state.plugins.map(async row => {
-          if (row.status !== 'failed' && !(row.status === 'skipped' && row.reason === 'market-busy')) return
-          const actual = await marketInstalledVersion(updatePath, row.name)
-          if (actual === null) return
-          const target = typeof row.to === 'string' ? row.to : null
-          if (target !== null && compareVersions(actual, target) >= 0) {
-            patchPlugin(row.name, { status: 'current', to: actual, note: null })
-          } else if (compareVersions(actual, row.from ?? '0') > 0) {
-            patchPlugin(row.name, { status: 'updated', to: actual, note: null })
-          }
-        }))
-        persist()
+        await reconcileMarketRows(updatePath)
         return true
       }
 
@@ -1587,6 +1601,7 @@ window.__ModuleLoader__.load({
         whenText,
         run,
         scheduleLaunchRun,
+        reconcilePlugins: () => reconcileMarketRows(MARKET_UPDATE_PATH),
         installAppNow,
         downloadAndInstall,
         openReleasePage,
@@ -1801,6 +1816,20 @@ window.__ModuleLoader__.load({
       const announcementIsFallback = showAnnouncement && typeof announcementTarget === 'string'
         && announcementTarget !== '' && announcement.version !== announcementTarget.replace(/^v/iu, '')
       React.useEffect(() => { setAnnouncementExpanded(false) }, [announcement?.version])
+      // A drain-queued market operation can finish after the pass reported a refusal.
+      // Recheck failed/deferred rows while the panel is open so the row turns current
+      // once the package actually reaches its target version.
+      React.useEffect(() => {
+        const hasPending = snapshot.plugins.some(row =>
+          row.status === 'failed' || (row.status === 'skipped' && row.reason === 'market-busy'))
+        if (!hasPending) return
+        const deadline = Date.now() + 15 * 60 * 1000
+        const timer = window.setInterval(() => {
+          if (Date.now() > deadline) { window.clearInterval(timer); return }
+          void controller.reconcilePlugins()
+        }, 20 * 1000)
+        return () => { window.clearInterval(timer) }
+      }, [snapshot.plugins])
 
       return h('div', { className: 'dsh-next-auto-update-root' },
         styles(),

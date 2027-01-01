@@ -7,6 +7,12 @@ each fix. Between releases, work lands on `main` under the version already in
 reads this repository's commits, so the published version is simply what `main`
 carries at that moment 闂?no npm publish and no Git tag are involved.
 
+## Unreleased
+
+- **Stale failures**: failed or deferred plugin rows are rechecked every 20 seconds
+  while the panel is open (up to 15 minutes) against the market's installed version.
+  A drain-queued operation that completes after the pass reported a refusal now turns
+  the row up to date instead of leaving a stale failure on screen.
 ## 1.6.7
 - **Manual app install**: app updates download to the shell's own update directory,
   then a standalone script ends DSH NEXT and its supervisor/helper processes, waits for
