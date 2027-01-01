@@ -1594,6 +1594,70 @@ window.__ModuleLoader__.load({
         if (key === 'appInstall' && value === false && state.app.phase === 'installing') patchApp({ phase: 'ready' })
       }
 
+      /**
+       * Install a MutationObserver that clicks the sidebar's "show remaining
+       * sessions" buttons whenever they appear. DSH keeps each workspace's
+       * watermark in React memory (initial 5, +5 per click, reset on unmount),
+       * so re-expanding on every DOM change is the only way to persist it
+       * without patching app.asar. A manual "collapse" pauses auto-expansion
+       * for the current window; toggling the preference resumes it.
+       * @returns a disposer.
+       */
+      function startSidebarExpander() {
+        if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return () => {}
+        let pausedUntil = 0
+        let timer = null
+        let disposed = false
+        const isOverflow = node => node instanceof HTMLElement
+          && node.tagName === 'BUTTON'
+          && typeof node.getAttribute('data-row-key') === 'string'
+          && node.getAttribute('data-row-key').startsWith('overflow:')
+        const expand = () => {
+          if (disposed || timer !== null || state.prefs.expandSessions === false || Date.now() < pausedUntil) return
+          const buttons = Array.from(document.querySelectorAll('button[data-row-key^="overflow:"]'))
+          let clicked = false
+          for (const button of buttons) {
+            // aria-expanded is true once every session is visible (button reads "Collapse").
+            if (button.getAttribute('aria-expanded') === 'true') continue
+            const text = (button.textContent ?? '').trim()
+            if (/收起|collapse/i.test(text)) continue
+            button.click()
+            clicked = true
+            break
+          }
+          if (clicked) {
+            if (timer !== null) window.clearTimeout(timer)
+            timer = window.setTimeout(expand, 150)
+          }
+        }
+        const onClick = event => {
+          const target = event.target
+          if (!(target instanceof Element)) return
+          const button = target.closest('button[data-row-key^="overflow:"]')
+          if (!isOverflow(button)) return
+          // A click on the expanded ("Collapse") button is an explicit user request.
+          if (button.getAttribute('aria-expanded') === 'true') pausedUntil = Date.now() + 60 * 60 * 1000
+        }
+        document.addEventListener('click', onClick, true)
+        const observer = new MutationObserver(() => {
+          if (timer !== null) return
+          timer = window.setTimeout(() => { timer = null; expand() }, 120)
+        })
+        observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded', 'data-row-key'] })
+        // Refresh the resume state when the preference is toggled.
+        const onPref = () => { if (state.prefs.expandSessions !== false) { pausedUntil = 0; expand() } }
+        listeners.add(onPref)
+        const off = () => { listeners.delete(onPref) }
+        expand()
+        return () => {
+          disposed = true
+          observer.disconnect()
+          document.removeEventListener('click', onClick, true)
+          off()
+          if (timer !== null) window.clearTimeout(timer)
+        }
+      }
+
       return {
         getSnapshot: () => state,
         subscribe(listener) {
@@ -1625,7 +1689,6 @@ window.__ModuleLoader__.load({
             window.clearTimeout(launchTimer)
             launchTimer = null
           }
-          stopIdleWatch()
           listeners.clear()
         },
       }
@@ -2039,69 +2102,7 @@ window.__ModuleLoader__.load({
           h('p', { className: 'dsh-next-auto-update-footer' }, t('footer'))))
     }
 
-      /**
-       * Install a MutationObserver that clicks the sidebar's "show remaining
-       * sessions" buttons whenever they appear. DSH keeps each workspace's
-       * watermark in React memory (initial 5, +5 per click, reset on unmount),
-       * so re-expanding on every DOM change is the only way to persist it
-       * without patching app.asar. A manual "collapse" pauses auto-expansion
-       * for the current window; toggling the preference resumes it.
-       * @returns a disposer.
-       */
-      function startSidebarExpander() {
-        if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return () => {}
-        let pausedUntil = 0
-        let timer = null
-        let disposed = false
-        const isOverflow = node => node instanceof HTMLElement
-          && node.tagName === 'BUTTON'
-          && typeof node.getAttribute('data-row-key') === 'string'
-          && node.getAttribute('data-row-key').startsWith('overflow:')
-        const expand = () => {
-          if (disposed || timer !== null || state.prefs.expandSessions === false || Date.now() < pausedUntil) return
-          const buttons = Array.from(document.querySelectorAll('button[data-row-key^="overflow:"]'))
-          let clicked = false
-          for (const button of buttons) {
-            // aria-expanded is true once every session is visible (button reads "Collapse").
-            if (button.getAttribute('aria-expanded') === 'true') continue
-            const text = (button.textContent ?? '').trim()
-            if (/收起|collapse/i.test(text)) continue
-            button.click()
-            clicked = true
-            break
-          }
-          if (clicked) {
-            if (timer !== null) window.clearTimeout(timer)
-            timer = window.setTimeout(expand, 150)
-          }
-        }
-        const onClick = event => {
-          const target = event.target
-          if (!(target instanceof Element)) return
-          const button = target.closest('button[data-row-key^="overflow:"]')
-          if (!isOverflow(button)) return
-          // A click on the expanded ("Collapse") button is an explicit user request.
-          if (button.getAttribute('aria-expanded') === 'true') pausedUntil = Date.now() + 60 * 60 * 1000
-        }
-        document.addEventListener('click', onClick, true)
-        const observer = new MutationObserver(() => {
-          if (timer !== null) return
-          timer = window.setTimeout(() => { timer = null; expand() }, 120)
-        })
-        observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded', 'data-row-key'] })
-        // Refresh the resume state when the preference is toggled.
-        const onPref = () => { if (state.prefs.expandSessions !== false) { pausedUntil = 0; expand() } }
-        listeners.add(onPref)
-        const off = () => { listeners.delete(onPref) }
-        expand()
-        return () => {
-          disposed = true
-          observer.disconnect()
-          document.removeEventListener('click', onClick, true)
-          off()
-          if (timer !== null) window.clearTimeout(timer)
-        }
-      }
+
 
     return {
       inject: ['slots', 'locale', 'remote', 'remote.pluginManager', 'remoteAccess', 'remote.schedule'],
