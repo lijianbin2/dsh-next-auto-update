@@ -52,6 +52,7 @@ window.__ModuleLoader__.load({
       app: true,
       appInstall: true,
       prerelease: false,
+      expandSessions: true,
     }
 
     const DICTS = {
@@ -130,6 +131,7 @@ window.__ModuleLoader__.load({
         prefApp: 'Automatically update DSH NEXT',
         prefAppInstall: 'Download app updates and open the installer',
         prefPrerelease: 'Include pre-release plugin versions',
+        prefExpandSessions: 'Always show all sessions in the sidebar',
         prefAutostart: 'Start DSH NEXT when I sign in',
         autostartUnsupported: 'Start at sign-in is available in the Windows desktop app only.',
         autostartFailed: 'The start-at-sign-in entry could not be changed: {reason}',
@@ -219,6 +221,7 @@ window.__ModuleLoader__.load({
         prefApp: '自动更新 DSH NEXT',
         prefAppInstall: '下载应用更新并打开安装包',
         prefPrerelease: '包含插件的预发布版本',
+        prefExpandSessions: '侧边栏始终显示全部会话',
         prefAutostart: '登录 Windows 时自动启动 DSH NEXT',
         autostartUnsupported: '开机自启仅在 Windows 桌面应用中可用。',
         autostartFailed: '开机自启设置未能修改：{reason}',
@@ -1600,6 +1603,7 @@ window.__ModuleLoader__.load({
         t,
         whenText,
         run,
+        startSidebarExpander,
         scheduleLaunchRun,
         reconcilePlugins: () => reconcileMarketRows(MARKET_UPDATE_PATH),
         installAppNow,
@@ -2023,10 +2027,81 @@ window.__ModuleLoader__.load({
                   checked: snapshot.prefs.prerelease === true,
                   label: t('prefPrerelease'),
                   onToggle: () => { controller.setPreference('prerelease', snapshot.prefs.prerelease !== true) },
+                })),
+              h('div', { className: 'dsh-next-auto-update-pref' },
+                h('span', null, t('prefExpandSessions')),
+                h(Switch, {
+                  checked: snapshot.prefs.expandSessions !== false,
+                  label: t('prefExpandSessions'),
+                  onToggle: () => { controller.setPreference('expandSessions', snapshot.prefs.expandSessions === false) },
                 })))),
 
           h('p', { className: 'dsh-next-auto-update-footer' }, t('footer'))))
     }
+
+      /**
+       * Install a MutationObserver that clicks the sidebar's "show remaining
+       * sessions" buttons whenever they appear. DSH keeps each workspace's
+       * watermark in React memory (initial 5, +5 per click, reset on unmount),
+       * so re-expanding on every DOM change is the only way to persist it
+       * without patching app.asar. A manual "collapse" pauses auto-expansion
+       * for the current window; toggling the preference resumes it.
+       * @returns a disposer.
+       */
+      function startSidebarExpander() {
+        if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return () => {}
+        let pausedUntil = 0
+        let timer = null
+        let disposed = false
+        const isOverflow = node => node instanceof HTMLElement
+          && node.tagName === 'BUTTON'
+          && typeof node.getAttribute('data-row-key') === 'string'
+          && node.getAttribute('data-row-key').startsWith('overflow:')
+        const expand = () => {
+          if (disposed || timer !== null || state.prefs.expandSessions === false || Date.now() < pausedUntil) return
+          const buttons = Array.from(document.querySelectorAll('button[data-row-key^="overflow:"]'))
+          let clicked = false
+          for (const button of buttons) {
+            // aria-expanded is true once every session is visible (button reads "Collapse").
+            if (button.getAttribute('aria-expanded') === 'true') continue
+            const text = (button.textContent ?? '').trim()
+            if (/收起|collapse/i.test(text)) continue
+            button.click()
+            clicked = true
+            break
+          }
+          if (clicked) {
+            if (timer !== null) window.clearTimeout(timer)
+            timer = window.setTimeout(expand, 150)
+          }
+        }
+        const onClick = event => {
+          const target = event.target
+          if (!(target instanceof Element)) return
+          const button = target.closest('button[data-row-key^="overflow:"]')
+          if (!isOverflow(button)) return
+          // A click on the expanded ("Collapse") button is an explicit user request.
+          if (button.getAttribute('aria-expanded') === 'true') pausedUntil = Date.now() + 60 * 60 * 1000
+        }
+        document.addEventListener('click', onClick, true)
+        const observer = new MutationObserver(() => {
+          if (timer !== null) return
+          timer = window.setTimeout(() => { timer = null; expand() }, 120)
+        })
+        observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded', 'data-row-key'] })
+        // Refresh the resume state when the preference is toggled.
+        const onPref = () => { if (state.prefs.expandSessions !== false) { pausedUntil = 0; expand() } }
+        listeners.add(onPref)
+        const off = () => { listeners.delete(onPref) }
+        expand()
+        return () => {
+          disposed = true
+          observer.disconnect()
+          document.removeEventListener('click', onClick, true)
+          off()
+          if (timer !== null) window.clearTimeout(timer)
+        }
+      }
 
     return {
       inject: ['slots', 'locale', 'remote', 'remote.pluginManager', 'remoteAccess', 'remote.schedule'],
@@ -2040,6 +2115,7 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.locale.register(NS, { zh: DICTS.zh, en: DICTS.en }), 'auto-update: dictionaries')
         const controller = createController(ctx)
         ctx.effect(() => () => { controller.dispose() }, 'auto-update: controller')
+        ctx.effect(() => controller.startSidebarExpander(), 'auto-update: sidebar expander')
         const offLocale = ctx.locale.subscribe(() => { controller.relocalized(ctx.locale.getSnapshot().revision) })
         ctx.effect(() => offLocale, 'auto-update: locale')
 

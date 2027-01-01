@@ -9,6 +9,10 @@ carries at that moment 闂?no npm publish and no Git tag are involved.
 
 ## Unreleased
 
+- **All sessions in sidebar**: a new "Always show all sessions in the sidebar"
+  option automatically clicks the workspace's "show remaining sessions" buttons whenever
+  they appear, so DSH's 5-session in-memory watermark does not collapse the list on
+  reload or group remount. Clicking Collapse pauses auto-expansion for the window.
 - **Stale failures**: failed or deferred plugin rows are rechecked every 20 seconds
   while the panel is open (up to 15 minutes) against the market's installed version.
   A drain-queued operation that completes after the pass reported a refusal now turns

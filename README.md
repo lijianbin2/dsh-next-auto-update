@@ -142,6 +142,16 @@ an ordinary browser the card says so and only plugins are updated.
 从注册表安装的插件走插件市场自身的更新 API（与「点击更新」按钮同一路径），API 不可用时回退到插件管理器；随安装包自带的官方插件（如 dshmarket）、本地路径或 Git 提交安装的插件不处理。自动安装仅在 Windows 上生效（包装脚本是 PowerShell + Win32_Process，且它绕过的目录占用是 Windows 特有的），其他平台由桌面端自行安装。应用更新始终走桌面端自带的更新器，本插件不自己下载或
 运行安装包。便携版与 Linux 版没有应用内安装器，会改为打开发布页。
 
+
+### Sidebar sessions
+
+The **Always show all sessions in the sidebar** option keeps every workspace's
+session list expanded. DSH stores each workspace's visible-session watermark in
+React memory (starting at five, reset when the group tree unmounts), so the plugin
+watches for the "show remaining sessions" button and expands it automatically
+without patching the desktop app. Clicking **Collapse** pauses auto-expansion until
+the preference is toggled again.
+
 ## License
 
 MIT
